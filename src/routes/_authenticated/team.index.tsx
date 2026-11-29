@@ -8,7 +8,6 @@ import { DemoNote, KpiGrid, PageHeader } from "@/components/app/page";
 import { StatusBadge } from "@/components/app/status-badge";
 import { MyTasksPanel } from "@/components/app/task-progress";
 import {
-  AddTeammateDialog,
   AssignTaskDialog,
   RemoveTeammateDialog,
 } from "@/components/app/team-actions";
@@ -129,12 +128,7 @@ function TeamPage() {
                 ))}
               </SelectContent>
             </Select>
-            {canEdit && (
-              <>
-                <AssignTaskDialog members={team} />
-                <AddTeammateDialog />
-              </>
-            )}
+            {canEdit && <AssignTaskDialog members={team} />}
           </div>
         }
       />

@@ -6,6 +6,8 @@ import { Database, Plug, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AddUserDialog } from "@/components/app/add-user-dialog";
+import { AddTeammateDialog } from "@/components/app/team-actions";
+import { AddConnectionDialog, RemoveConnectionAction } from "@/components/app/connection-actions";
 import { DataTable } from "@/components/app/data-table";
 import { KpiCard } from "@/components/app/kpi-card";
 import { ModuleAccessDialog } from "@/components/app/module-access";
@@ -259,6 +261,7 @@ function AdminPage() {
                   </SelectContent>
                 </Select>
                 <AddUserDialog />
+                <AddTeammateDialog />
               </>
             }
             columns={[
@@ -447,7 +450,16 @@ function AdminPage() {
           </p>
         </TabsContent>
 
-        <TabsContent value="connections">
+        <TabsContent value="connections" className="space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-muted-foreground">
+              Connections are <span className="text-foreground">registration only</span>: adding one
+              records the source and the modules it feeds, it does not create or import data.
+              Removing one clears the table data of the modules it feeds; modules another
+              connection still feeds keep their rows.
+            </p>
+            <AddConnectionDialog />
+          </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {conn.map((c) => (
               <div key={c.id} className="panel p-4">
@@ -468,9 +480,9 @@ function AdminPage() {
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
                   <span>
-                    {c.accounts_linked} accounts · {c.sync_frequency}
+                    {c.accounts_linked} accounts · {c.sync_frequency} · {c.modules.length} modules
                   </span>
-                  <span className="text-info">Live connection in stage 2</span>
+                  <RemoveConnectionAction connection={c} />
                 </div>
               </div>
             ))}

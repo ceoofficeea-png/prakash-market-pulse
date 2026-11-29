@@ -85,6 +85,12 @@ select id, 'admin' from auth.users where email = 'owner@your-domain.com';
 - **Last login / Joined** — read from Supabase Auth.
 - The permission matrix underneath the table shows what each role may do.
 
+**Administration → API connections** registers data sources. *Add connection* is registration
+only: it records the provider, status, sync frequency and the modules it feeds, but it does not
+create or import any data — module values appear only after a real import or a sync is set up.
+*Remove* deletes the connection and clears the table data of the modules it fed, except modules
+another connection still feeds; the toast reports what was cleared and what was kept.
+
 Sign-in accepts either a **username** (`exec.one` → `exec.one@prakashpump.local`) or a real email.
 
 ## 4. Team members and tasks

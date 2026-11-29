@@ -61,9 +61,21 @@ stored in a readable column and none is returned to the browser.
 triggers mirror it in the database. Module access only decides which screens appear; writes are
 re-checked server-side (`requireRole` in every admin/team server function) and by RLS.
 
+### 1.5 API connections (Administration)
+
+| Capability | Where | Status |
+| --- | --- | --- |
+| Add connection — provider, category, status, sync frequency, modules | `src/components/app/connection-actions.tsx` (`AddConnectionDialog`) | Implemented; registration only by design (no demo rows are created) — not exercised against a live project |
+| Remove connection, sole-provider guard, cleared/kept module report in the toast | same (`RemoveConnectionAction`, `planCleanup`, `clearModuleTables`) | Implemented — not exercised in a browser |
+| Connection list re-read from the database before any data is cleared | `fetchAllConnections` in the same file | Implemented; type-checked and built |
+| Delete policies on the eight module tables that had none | `0019_connection_cleanup.sql` | Working (tested on Postgres/PGlite, see 6.2) |
+| Add teammate moved out of Team Performance into Administration (no duplicate button) | `admin.tsx` toolbar; `team.index.tsx` now only keeps Assign task | Implemented — not clicked in a browser |
+
 ## 2. Files changed in this change set
 
 ```
+drizzle/migrations/0019_connection_cleanup.sql          new: delete policies for the eight module tables
+src/components/app/connection-actions.tsx              new: add (registration-only) / remove connection dialogs
 drizzle/migrations/0018_profile_employee_fields.sql    new: employee fields + account status on profiles
 src/components/app/user-admin-actions.tsx              new: edit details, deactivate/reactivate, delete dialogs
 src/lib/user-admin.server.ts                           setUserDetails, setUserActive, deleteUserAccount
@@ -90,7 +102,7 @@ employee task progress, approvals and team-delete foreign-key repair (`0012`–`
 
 ## 3. Database changes
 
-Adds migrations `0017` and `0018`; no table or column is dropped.
+Adds migrations `0017`, `0018` and `0019`; no table or column is dropped.
 
 - `profiles` gains `employee_id` (unique when set, case-insensitive), `department`, `designation`
   and `account_status` (`Active` / `Pending` / `Disabled`, default `Active`).
@@ -122,6 +134,7 @@ campaign cannot be moved backwards by any path. Everything else keeps the existi
 | Unit tests | `bun run test` | **PASS** — 15/15 in 4 files |
 | Production build | `bun run build` | **PASS** (exit 0, Nitro/Workers output generated) |
 | Full SQL migration on a real Postgres engine (PGlite) | `check7.ts` | **PASS** — 21 assertions |
+| API connection cleanup policies (`0000`–`0019`, admin delete under RLS) | `check9.ts` | **PASS** — 24 assertions (see 6.2) |
 | Employee fields + account status SQL (`0000`–`0018`) | `check8.ts` | **PASS** — 11 assertions |
 | Team-delete regression on the merged SQL | `check6.ts` | **PASS** |
 | Pre-flight script on the merged SQL | `check5.ts` | **PASS** |
@@ -143,6 +156,19 @@ Against `apply_all.sql` (`0000`–`0017`) with auth stubs:
    order, with no invented actor under plain SQL.
 8. `0017` re-runs twice without duplicating history or failing.
 
+### 6.2 What `check9.ts` proves (connection cleanup, real Postgres)
+
+Against `apply_all.sql` (`0000`–`0019`) with auth stubs and real `authenticated` sessions:
+
+1. All eight module tables hold seeded rows.
+2. With the delete policies removed (the pre-`0019` state), an admin's delete removes **zero** rows
+   and returns **no error** — the silent no-op the migration fixes.
+3. `0019` adds a delete policy to all eight tables and no insert/update policy.
+4. With `0019` applied, the same admin deletes the seeded rows in foreign-key order (competitor
+   children first); every table ends empty.
+5. A viewer still cannot delete module data, and the rows survive the attempt.
+6. `0019` re-runs without error and without duplicating the policy.
+
 ## 7. Not tested / limitations of this report
 
 These were **not** exercised, and are not claimed as working here:
@@ -152,6 +178,11 @@ These were **not** exercised, and are not claimed as working here:
   were compiled and type-checked, not driven end to end.
 - No live Supabase project was reachable: RLS behaviour for real JWTs, the Admin API calls
   (create/delete/ban accounts, password reset) and emailed resets were not run.
+- Add/Remove on _Administration → API connections_ was not clicked against a live project. The SQL
+  cleanup semantics are proven in PGlite (6.2); the browser flow and the post-removal module
+  refresh were compiled and built only.
+- Add connection is **registration only**: it does not create demo or placeholder data, and this
+  report does not claim that it does. Module values still come from an import or a sync.
 - The GitHub → Lovable synchronisation and the Lovable production build were not exercised.
 - PDF/CSV export, filters, charts and the other existing modules were not re-tested; this change
   does not touch their read path.

@@ -76,6 +76,7 @@ and roles are untouched. Only use it on a database whose demo rows you are happy
 | `0016`        | Team delete: `team_members` foreign keys get `on delete set null`/`cascade`       |
 | `0017`        | Forward-only campaign statuses, `campaign_status_history` audit + guard trigger   |
 | `0018`        | Employee ID, department, designation and account status on `profiles`             |
+| `0019`        | Delete policies for module tables so removing a connection can clear its data     |
 
 `0012`–`0014` are required for username sign-in, employee task updates and the approval section
 in _My Workspace_. Until they run, the app still loads and those areas fail with a clear error.
@@ -100,6 +101,13 @@ case-insensitively), `department`, `designation` and `account_status`
   campaigns, leads and reports stay attached to that roster record). Both run through admin-only
   server functions; neither is offered on your own row and the last administrator cannot be
   deleted.
+
+`0019` is what makes **Remove** on _Administration → API connections_ work. Removing a connection
+clears the rows of the modules it feeds — unless another connection still feeds that module, which
+keeps its rows. Eight module tables (`channel_daily_metrics`, `social_accounts`,
+`social_account_daily`, `web_daily_metrics`, `web_pages`, `seo_keywords`, `competitors`,
+`competitor_monthly`) had no delete policy, so the browser's delete removed nothing and reported no
+error; `0019` adds the same admin/manager delete policy the other module tables already use.
 
 `0011` is safe to re-run and doubles as a repair: if it was never applied, the social
 Likes/Comments/Shares chips read zero and the Reach-by-platform chart is empty. Re-run it, then
@@ -150,9 +158,9 @@ Set each password yourself and share it over a secure channel; nobody can read i
 After the first sign-in each person can change it from **Administration → Change my password**
 (or _Update password_ on their row).
 
-To give an employee a Team Performance profile as well, use **Team Performance → Add teammate**
-and tick _Create a sign-in_: the roster row is linked to the new login, which is what makes
-"My tasks" work.
+To give an employee a Team Performance profile as well, use **Administration → Users & roles →
+Add teammate** and tick _Create a sign-in_: the roster row is linked to the new login, which is
+what makes "My tasks" work.
 
 ## 6. Signing in
 
@@ -184,9 +192,9 @@ module; _Administration_ is role-gated and cannot be granted as a module.
 
 - **Administrator / manager:** _Team Performance_ lists every member with assigned, completed,
   pending, in-progress and overdue counts, completion percentage, KPI achievement and last
-  activity. Open a member for their full task history. _Assign task_ and _Add teammate_ create
-  work and accounts; _Update_ on a task records status, completion %, a remark and the actual
-  completion date.
+  activity. Open a member for their full task history. _Assign task_ creates work; _Add
+  teammate_ (now in _Administration → Users & roles_) creates accounts and roster rows; _Update_
+  on a task records status, completion %, a remark and the actual completion date.
 - **Employee:** the same page shows a **My work** panel for their own roster row — today's
   tasks, pending, in progress, overdue, completed, completion percentage, and a feed of recent
   updates. They can update status, completion percentage, remarks and completion date on their
@@ -196,6 +204,19 @@ module; _Administration_ is role-gated and cannot be granted as a module.
   `team_members.user_id` on the server — never by a value sent from the browser — and the
   database trigger `guard_task_self_update` blocks an employee from changing anything except
   progress columns.
+
+### API connections
+
+_Administration → API connections_ manages the `api_connections` table only. **Add connection** is
+registration only: it records the provider, status, sync frequency and the modules it feeds, but it
+does not create or import demo rows. A module changes when real data is loaded (section 9) or a
+sync is set up for that source.
+
+**Remove** deletes the connection, then clears the table data of every module it fed. The saved
+connections are re-read from the database immediately before anything is cleared, so a stale screen
+cannot take another connection's modules with it. A module that another connection still feeds is
+kept, and the toast reports exactly which modules were cleared, how many rows went, and which were
+kept. To bring the seeded demo data back, run `drizzle/seed_only.sql`.
 
 ## 9. Loading real platform data
 

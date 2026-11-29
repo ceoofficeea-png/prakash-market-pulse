@@ -1,7 +1,7 @@
 # Database Migration Guide
 
 Applies to: `prakash_market_pulse_complete_migration.sql` (identical to `drizzle/apply_all.sql`,
-generated from `drizzle/migrations/0000…0017`).
+generated from `drizzle/migrations/0000…0019`).
 
 The file is one consolidated, re-runnable script for the Supabase SQL Editor. It creates the whole
 schema for a fresh project and repairs an existing one without dropping tables or columns.
@@ -82,6 +82,12 @@ Row-level security is enabled on every application table. Read policies cover th
 content, insights; admins only on API connections and user administration). `team_task_updates`
 and `campaign_status_history` have **select** policies only — their rows are written by triggers
 running as the table owner, so nobody can rewrite the audit trail from the browser.
+
+`0019` gives the eight module tables that only had read/insert/update policies
+(`channel_daily_metrics`, `social_accounts`, `social_account_daily`, `web_daily_metrics`,
+`web_pages`, `seo_keywords`, `competitors`, `competitor_monthly`) the same admin/manager delete
+policy as the other modules. Without it, removing an API connection in _Administration → API
+connections_ cleared nothing and reported no error.
 
 ## 5. How existing records are preserved
 

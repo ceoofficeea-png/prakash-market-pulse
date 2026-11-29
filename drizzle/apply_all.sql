@@ -1,6 +1,6 @@
 -- Prakash Pump Marketing Command Center - complete schema, one file.
 --
--- Generated from drizzle/migrations/0000 ... 0014 (0011 includes the social
+-- Generated from drizzle/migrations/0000 ... 0019 (0011 includes the social
 -- metric repair). Paste this whole file into the Supabase SQL editor and run it
 -- once. It is safe to re-run:
 --
@@ -1998,5 +1998,41 @@ alter table public.profiles
 create unique index if not exists profiles_employee_id_key
   on public.profiles (lower(employee_id))
   where employee_id is not null;
+
+notify pgrst, 'reload schema';
+
+-- 0019: allow administrators to clear module data when a connection is removed.
+--
+-- Administration -> API connections -> Remove deletes the rows of the modules
+-- that no other connection still feeds. Eight module tables only ever received
+-- SELECT / INSERT / UPDATE policies, so a delete from the signed-in admin
+-- client matched no policy and silently removed nothing:
+--
+--   channel_daily_metrics, social_accounts, social_account_daily,
+--   web_daily_metrics, web_pages, seo_keywords,
+--   competitors, competitor_monthly
+--
+-- They now carry the same admin/manager delete policy as the other modules.
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'channel_daily_metrics',
+    'social_accounts',
+    'social_account_daily',
+    'web_daily_metrics',
+    'web_pages',
+    'seo_keywords',
+    'competitors',
+    'competitor_monthly'
+  ] loop
+    execute format('drop policy if exists "Managers delete" on public.%I', t);
+    execute format(
+      'create policy "Managers delete" on public.%I for delete to authenticated using (public.has_any_role(auth.uid(), array[''admin'',''manager'']::public.app_role[]))',
+      t
+    );
+  end loop;
+end $$;
 
 notify pgrst, 'reload schema';
