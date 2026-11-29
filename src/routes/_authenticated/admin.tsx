@@ -10,6 +10,7 @@ import { AddTeammateDialog } from "@/components/app/team-actions";
 import { AddConnectionDialog, RemoveConnectionAction } from "@/components/app/connection-actions";
 import { DataTable } from "@/components/app/data-table";
 import { KpiCard } from "@/components/app/kpi-card";
+import { MetaConnectorActions } from "@/components/app/meta-connector";
 import { ModuleAccessDialog } from "@/components/app/module-access";
 import { KpiGrid, NoAccess, PageHeader } from "@/components/app/page";
 import { ChangeMyPasswordCard, ResetPasswordDialog } from "@/components/app/password-actions";
@@ -34,7 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { listUserAccess, updateTeamUserRole } from "@/lib/admin-users.functions";
 import { useConnections, useCurrentUser } from "@/lib/api";
-import { fmtDate, initials } from "@/lib/format";
+import { fmtDate, fmtDateTime, initials } from "@/lib/format";
 import { GRANTABLE_MODULES, can, primaryRole, ROLES, type AppRole } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -162,8 +163,7 @@ function AdminPage() {
       allUsers.filter((u) => {
         if (deptFilter !== "all" && (u.department ?? "") !== deptFilter) return false;
         if (roleFilter !== "all" && u.role !== roleFilter) return false;
-        if (statusFilter !== "all" && (u.account_status || "Active") !== statusFilter)
-          return false;
+        if (statusFilter !== "all" && (u.account_status || "Active") !== statusFilter) return false;
         return true;
       }),
     [allUsers, deptFilter, roleFilter, statusFilter],
@@ -293,9 +293,7 @@ function AdminPage() {
               {
                 key: "employee_id",
                 header: "Employee ID",
-                cell: (r) => (
-                  <span className="num text-xs">{r.employee_id || "—"}</span>
-                ),
+                cell: (r) => <span className="num text-xs">{r.employee_id || "—"}</span>,
               },
               {
                 key: "department",
@@ -444,9 +442,10 @@ function AdminPage() {
             people sign up themselves — self sign-ups start as Viewer.{" "}
             <span className="text-foreground">Module access</span> is layered on top of the role: it
             decides which screens a person sees, while the role still decides what they can do
-            there. Administrators always see every module. <span className="text-foreground">Deactivate</span> blocks
-            a sign-in immediately and keeps the record; <span className="text-foreground">Delete</span> removes the
-            sign-in and profile for good. Neither is offered on your own row.
+            there. Administrators always see every module.{" "}
+            <span className="text-foreground">Deactivate</span> blocks a sign-in immediately and
+            keeps the record; <span className="text-foreground">Delete</span> removes the sign-in
+            and profile for good. Neither is offered on your own row.
           </p>
         </TabsContent>
 
@@ -454,9 +453,12 @@ function AdminPage() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-muted-foreground">
               Connections are <span className="text-foreground">registration only</span>: adding one
-              records the source and the modules it feeds, it does not create or import data.
-              Removing one clears the table data of the modules it feeds; modules another
-              connection still feeds keep their rows.
+              records the source and the modules it feeds, it does not create or import data. The
+              Meta card is the exception — use{" "}
+              <span className="text-foreground">Configure / Connect</span> for live credentials and{" "}
+              <span className="text-foreground">Sync Now</span> to import data. Removing a
+              connection clears the table data of the modules it feeds; modules another connection
+              still feeds keep their rows.
             </p>
             <AddConnectionDialog />
           </div>
@@ -478,11 +480,22 @@ function AdminPage() {
                     </Badge>
                   ))}
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
-                  <span>
-                    {c.accounts_linked} accounts · {c.sync_frequency} · {c.modules.length} modules
-                  </span>
-                  <RemoveConnectionAction connection={c} />
+                <div className="mt-3 space-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>
+                      {c.accounts_linked} accounts · {c.sync_frequency} · {c.modules.length} modules
+                    </span>
+                    <RemoveConnectionAction connection={c} />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Last sync:{" "}
+                      <span className="num text-foreground">
+                        {c.last_sync_at ? fmtDateTime(c.last_sync_at) : "never"}
+                      </span>
+                    </span>
+                    {/meta/i.test(c.provider) && <MetaConnectorActions provider={c.provider} />}
+                  </div>
                 </div>
               </div>
             ))}

@@ -207,10 +207,27 @@ module; _Administration_ is role-gated and cannot be granted as a module.
 
 ### API connections
 
-_Administration → API connections_ manages the `api_connections` table only. **Add connection** is
+_Administration → API connections_ manages the `api_connections` table. **Add connection** is
 registration only: it records the provider, status, sync frequency and the modules it feeds, but it
 does not create or import demo rows. A module changes when real data is loaded (section 9) or a
 sync is set up for that source.
+
+**Meta connector.** The Meta card also shows **Configure / Connect** and **Sync Now**. Configure
+opens the pre-connection checklist (Business app, the six required permissions, token type and
+required IDs) and the credential form. **Test Connection & Discover** verifies the token against
+Graph v21, probes each permission with the call it enables, saves the token in `api_credentials`
+(admin-only RLS) with `test_status = 'valid'`, marks the connection Connected and lists the Pages,
+Instagram Business profiles and ad account it can reach. **Sync Now** pulls the last 30 days into
+the shared tables — Facebook/Instagram insights into `social_accounts`, `social_account_daily` and
+`social_posts`, Meta Ads daily spend into `channel_daily_metrics` (`platform = 'meta_ads'`), and
+Instant Form leads into `leads` — then stamps `last_sync_at` and `accounts_linked`. Each Instagram
+account is read with the token of the Page it belongs to. The token is used only inside server
+functions and is never returned to the browser.
+
+`api_credentials` is expected to have `provider`, `access_token`, `ad_account_id`, `page_id`,
+`instagram_account_id`, `sync_frequency`, `test_status`, `test_message`, `last_tested_at` and
+`last_sync_at`. Optional columns that are absent are dropped and named in the dialog; a missing
+required column is reported as an error instead of a silent partial save.
 
 **Remove** deletes the connection, then clears the table data of every module it fed. The saved
 connections are re-read from the database immediately before anything is cleared, so a stale screen

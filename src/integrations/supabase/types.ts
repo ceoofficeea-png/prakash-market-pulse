@@ -113,6 +113,54 @@ export type Database = {
         }
         Relationships: []
       }
+      api_credentials: {
+        Row: {
+          access_token: string
+          ad_account_id: string | null
+          created_at: string
+          id: number
+          instagram_account_id: string | null
+          last_sync_at: string | null
+          last_tested_at: string | null
+          page_id: string | null
+          provider: string
+          sync_frequency: string | null
+          test_message: string | null
+          test_status: string | null
+          updated_at: string
+        }
+        Insert: {
+          access_token: string
+          ad_account_id?: string | null
+          created_at?: string
+          id?: number
+          instagram_account_id?: string | null
+          last_sync_at?: string | null
+          last_tested_at?: string | null
+          page_id?: string | null
+          provider: string
+          sync_frequency?: string | null
+          test_message?: string | null
+          test_status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          access_token?: string
+          ad_account_id?: string | null
+          created_at?: string
+          id?: number
+          instagram_account_id?: string | null
+          last_sync_at?: string | null
+          last_tested_at?: string | null
+          page_id?: string | null
+          provider?: string
+          sync_frequency?: string | null
+          test_message?: string | null
+          test_status?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       campaign_status_history: {
         Row: {
           campaign_id: number
