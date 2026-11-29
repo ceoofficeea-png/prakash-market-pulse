@@ -225,9 +225,38 @@ account is read with the token of the Page it belongs to. The token is used only
 functions and is never returned to the browser.
 
 `api_credentials` is expected to have `provider`, `access_token`, `ad_account_id`, `page_id`,
-`instagram_account_id`, `sync_frequency`, `test_status`, `test_message`, `last_tested_at` and
-`last_sync_at`. Optional columns that are absent are dropped and named in the dialog; a missing
-required column is reported as an error instead of a silent partial save.
+`instagram_account_id`, `sync_frequency`, `test_status`, `test_message`, `last_tested_at`,
+`last_sync_at` and `metadata` (JSONB). Optional columns that are absent are dropped and named in
+the dialog; a missing required column is reported as an error instead of a silent partial save.
+Migration `0020_connector_credentials_metadata.sql` adds `metadata` and registers the connector
+cards.
+
+**Other connectors.** The same Configure / Sync Now pair is available on Google Ads, Google
+Analytics 4, YouTube (organic), Snapchat, X (Twitter), TikTok, WhatsApp Business and Prakash Pump
+Website. Each dialog has its own pre-connection checklist and scopes, masks every secret with a
+show/hide toggle, and tests against the provider's own endpoint before saving. Settings live in one
+`api_credentials` row per provider: `access_token` holds the primary secret, `ad_account_id` and
+`page_id` mirror the main ids, and `metadata` keeps the full field set. All connector code runs in
+server functions — the browser never holds a secret.
+
+| Connector | Test call | Destination tables |
+| --- | --- | --- |
+| Google Ads | `customers:listAccessibleCustomers` + customer read | `channel_daily_metrics` (`google_ads`) |
+| GA4 | `runReport` for yesterday | `web_daily_metrics` (`GA4`), `web_pages` |
+| YouTube | `channels` + optional Analytics API | `social_accounts`, `social_account_daily`, `social_posts` (`youtube`) |
+| Snapchat | `/me` + ad account | `channel_daily_metrics` (`snapchat`) |
+| X | `users/by/username` | `social_accounts`, `social_account_daily`, `social_posts` (`x`) |
+| TikTok | `user/info` (server-side) | `social_accounts`, `social_account_daily`, `social_posts` (`tiktok`) |
+| WhatsApp | phone number + WABA read | `channel_daily_metrics` (`whatsapp`), `leads` |
+| Website | site fetch + telemetry JSON | `web_daily_metrics` (`Website`), `web_pages`, `leads` |
+
+TikTok blocks `tiktok.com` and `tiktokcdn.com` on Indian ISPs, so every TikTok request runs on the
+server and avatars are re-served as data URLs; the browser never contacts TikTok. Website and
+WhatsApp inquiries come from a telemetry JSON feed you host (`days`, `pages`, `leads` arrays);
+WhatsApp's Cloud API cannot read inbound chats, and Snapchat's organic profile metrics need
+partner-only API access, so those two report the limitation in the sync result instead of storing
+invented numbers. Every sync replaces its own 30-day window (leads are de-duplicated by email), so
+pressing Sync Now twice never duplicates a row.
 
 **Remove** deletes the connection, then clears the table data of every module it fed. The saved
 connections are re-read from the database immediately before anything is cleared, so a stale screen

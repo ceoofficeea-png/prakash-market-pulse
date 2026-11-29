@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { AddUserDialog } from "@/components/app/add-user-dialog";
 import { AddTeammateDialog } from "@/components/app/team-actions";
 import { AddConnectionDialog, RemoveConnectionAction } from "@/components/app/connection-actions";
+import { ConnectorActions } from "@/components/app/connector-dialog";
 import { DataTable } from "@/components/app/data-table";
 import { KpiCard } from "@/components/app/kpi-card";
 import { MetaConnectorActions } from "@/components/app/meta-connector";
@@ -454,8 +455,8 @@ function AdminPage() {
             <p className="text-xs text-muted-foreground">
               Connections are <span className="text-foreground">registration only</span>: adding one
               records the source and the modules it feeds, it does not create or import data. The
-              Meta card is the exception — use{" "}
-              <span className="text-foreground">Configure / Connect</span> for live credentials and{" "}
+              Google Ads, GA4, YouTube, Snapchat, X, TikTok, WhatsApp, the website and Meta use{" "}
+              <span className="text-foreground">Configure</span> for credentials and{" "}
               <span className="text-foreground">Sync Now</span> to import data. Removing a
               connection clears the table data of the modules it feeds; modules another connection
               still feeds keep their rows.
@@ -494,7 +495,11 @@ function AdminPage() {
                         {c.last_sync_at ? fmtDateTime(c.last_sync_at) : "never"}
                       </span>
                     </span>
-                    {/meta/i.test(c.provider) && <MetaConnectorActions provider={c.provider} />}
+                    {/meta/i.test(c.provider) ? (
+                      <MetaConnectorActions provider={c.provider} />
+                    ) : (
+                      <ConnectorActions provider={c.provider} />
+                    )}
                   </div>
                 </div>
               </div>

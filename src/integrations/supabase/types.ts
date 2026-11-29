@@ -121,6 +121,7 @@ export type Database = {
           id: number
           instagram_account_id: string | null
           last_sync_at: string | null
+          metadata: Json | null
           last_tested_at: string | null
           page_id: string | null
           provider: string
@@ -136,6 +137,7 @@ export type Database = {
           id?: number
           instagram_account_id?: string | null
           last_sync_at?: string | null
+          metadata?: Json | null
           last_tested_at?: string | null
           page_id?: string | null
           provider: string
@@ -151,6 +153,7 @@ export type Database = {
           id?: number
           instagram_account_id?: string | null
           last_sync_at?: string | null
+          metadata?: Json | null
           last_tested_at?: string | null
           page_id?: string | null
           provider?: string

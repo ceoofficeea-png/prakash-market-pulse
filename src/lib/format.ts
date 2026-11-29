@@ -22,7 +22,9 @@ export const fmtPct = (n: number | null | undefined, digits = 1) =>
   n == null || Number.isNaN(n) || !Number.isFinite(n) ? "—" : `${(n * 100).toFixed(digits)}%`;
 
 export const fmtDate = (d: string | Date | null | undefined) =>
-  d ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+  d
+    ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+    : "—";
 
 export const fmtShortDate = (d: string | Date) =>
   new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
@@ -72,7 +74,9 @@ export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join("\n");
+  const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join(
+    "\n",
+  );
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -89,10 +93,13 @@ export const PLATFORMS = [
   { id: "meta_ads", label: "Meta Ads", color: "var(--chart-1)" },
   { id: "linkedin_ads", label: "LinkedIn Ads", color: "var(--chart-3)" },
   { id: "youtube_ads", label: "YouTube Ads", color: "var(--chart-5)" },
+  { id: "snapchat", label: "Snapchat Ads", color: "var(--chart-4)" },
+  { id: "whatsapp", label: "WhatsApp", color: "var(--chart-3)" },
 ] as const;
 
 export const platformLabel = (id: string) => PLATFORMS.find((p) => p.id === id)?.label ?? id;
-export const platformColor = (id: string) => PLATFORMS.find((p) => p.id === id)?.color ?? "var(--chart-6)";
+export const platformColor = (id: string) =>
+  PLATFORMS.find((p) => p.id === id)?.color ?? "var(--chart-6)";
 
 export const SOCIAL_PLATFORMS = [
   { id: "linkedin", label: "LinkedIn", color: "var(--chart-2)" },
@@ -108,9 +115,24 @@ export const socialLabel = (id: string) => SOCIAL_PLATFORMS.find((p) => p.id ===
 export const socialColor = (id: string) =>
   SOCIAL_PLATFORMS.find((p) => p.id === id)?.color ?? "var(--chart-6)";
 
-export const WEB_SOURCES = ["Organic Search", "Paid Search", "Paid Social", "Direct", "Referral", "Email"];
+export const WEB_SOURCES = [
+  "Organic Search",
+  "Paid Search",
+  "Paid Social",
+  "Direct",
+  "Referral",
+  "Email",
+];
 
-export const LEAD_STAGES = ["New", "Contacted", "Qualified", "Proposal", "Negotiation", "Won", "Lost"] as const;
+export const LEAD_STAGES = [
+  "New",
+  "Contacted",
+  "Qualified",
+  "Proposal",
+  "Negotiation",
+  "Won",
+  "Lost",
+] as const;
 export const CONTENT_STAGES = [
   "Idea",
   "Brief",
