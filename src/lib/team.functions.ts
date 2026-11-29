@@ -94,11 +94,11 @@ export const createMemberLogin = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => memberLoginInput.parse(data))
   .handler(async ({ data, context }) => {
     await requireRole(
-      context.supabase,
-      context.userId,
-      ["admin", "manager"],
-      "Only administrators and managers can create sign-ins.",
-    );
+		context.supabase,
+		context.userId,
+		["admin"],
+		"Only administrators can create sign-ins and assign roles.",
+	);
 
     const created = await createLoginUser({
       username: data.username,
@@ -117,12 +117,12 @@ export const deleteMemberLogin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => loginRemovalInput.parse(data))
   .handler(async ({ data, context }) => {
-    await requireRole(
-      context.supabase,
-      context.userId,
-      ["admin", "manager"],
-      "Only administrators and managers can delete sign-ins.",
-    );
+	await requireRole(
+		context.supabase,
+		context.userId,
+		["admin"],
+		"Only administrators can delete sign-in accounts.",
+	);
 
     const admin = await adminClient();
     const { error } = await admin.auth.admin.deleteUser(data.userId);
