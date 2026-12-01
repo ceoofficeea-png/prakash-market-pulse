@@ -118,48 +118,57 @@ export type Database = {
           access_token: string
           ad_account_id: string | null
           created_at: string
-          id: number
+          id: string
           instagram_account_id: string | null
+          is_active: boolean
           last_sync_at: string | null
-          metadata: Json | null
           last_tested_at: string | null
+          metadata: Json | null
           page_id: string | null
           provider: string
+          refresh_token: string | null
           sync_frequency: string | null
           test_message: string | null
           test_status: string | null
+          token_expires_at: string | null
           updated_at: string
         }
         Insert: {
           access_token: string
           ad_account_id?: string | null
           created_at?: string
-          id?: number
+          id?: string
           instagram_account_id?: string | null
+          is_active?: boolean
           last_sync_at?: string | null
-          metadata?: Json | null
           last_tested_at?: string | null
+          metadata?: Json | null
           page_id?: string | null
           provider: string
+          refresh_token?: string | null
           sync_frequency?: string | null
           test_message?: string | null
           test_status?: string | null
+          token_expires_at?: string | null
           updated_at?: string
         }
         Update: {
           access_token?: string
           ad_account_id?: string | null
           created_at?: string
-          id?: number
+          id?: string
           instagram_account_id?: string | null
+          is_active?: boolean
           last_sync_at?: string | null
-          metadata?: Json | null
           last_tested_at?: string | null
+          metadata?: Json | null
           page_id?: string | null
           provider?: string
+          refresh_token?: string | null
           sync_frequency?: string | null
           test_message?: string | null
           test_status?: string | null
+          token_expires_at?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -798,6 +807,7 @@ export type Database = {
           id?: string
           job_title?: string | null
           updated_at?: string
+          username?: string | null
         }
         Relationships: []
       }
