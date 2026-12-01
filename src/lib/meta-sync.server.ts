@@ -93,7 +93,7 @@ async function graphGet<T>(
 /* ------------------------------------------------------------- credentials */
 
 export interface MetaCredential {
-  id: number;
+  id: string;
   accessToken: string;
   adAccountId: string;
   pageId: string | null;
@@ -236,7 +236,7 @@ export interface SaveCredentialInput {
  * have and returning their names so the UI can report exactly what is missing.
  * A missing required column is an explicit error, never a silent partial save.
  */
-async function writeCredentialRow(payload: CredentialInsert, id: number | null): Promise<string[]> {
+async function writeCredentialRow(payload: CredentialInsert, id: string | null): Promise<string[]> {
   const write = async (value: Record<string, unknown>) =>
     id === null
       ? await supabaseAdmin.from("api_credentials").insert(value as CredentialInsert)

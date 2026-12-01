@@ -146,7 +146,7 @@ export function configFromRow(row: CredentialRow | null): ConnectorConfig {
   return config;
 }
 
-async function writeCredential(payload: CredentialInsert, id: number | null): Promise<string[]> {
+async function writeCredential(payload: CredentialInsert, id: string | null): Promise<string[]> {
   const write = async (value: Record<string, unknown>) =>
     id === null
       ? await supabaseAdmin.from("api_credentials").insert(value as CredentialInsert)
