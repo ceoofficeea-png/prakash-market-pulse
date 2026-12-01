@@ -85,6 +85,13 @@
       "when": 1796097728413,
       "tag": "0011_security_access_scoping",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796099640259,
+      "tag": "0012_lock_role_checks_and_account_status",
+      "breakpoints": true
     }
   ]
 }
