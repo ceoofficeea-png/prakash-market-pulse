@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { can, primaryRole } from "@/lib/permissions";
+import { allowedModules, can, primaryRole } from "@/lib/permissions";
 
 describe("role permissions", () => {
   it("only admins can open Administration and change roles", () => {
@@ -29,5 +29,11 @@ describe("role permissions", () => {
   it("primary role is the highest one held, defaulting to viewer", () => {
     expect(primaryRole(["viewer", "manager"])).toBe("manager");
     expect(primaryRole([])).toBe("viewer");
+  });
+
+  it("keeps content, campaigns, and team screens limited to assigned modules", () => {
+    expect(allowedModules(["content"], "analyst")).toEqual(["content"]);
+    expect(allowedModules(["campaigns"], "manager")).toEqual(["campaigns"]);
+    expect(allowedModules(["team"], "viewer")).toEqual(["team"]);
   });
 });

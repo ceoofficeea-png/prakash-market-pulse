@@ -1475,6 +1475,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_module_access: { Args: { _module: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
