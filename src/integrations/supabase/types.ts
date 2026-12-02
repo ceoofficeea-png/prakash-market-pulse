@@ -30,6 +30,7 @@ export type Database = {
           summary: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           campaign_id?: number | null
           confidence?: number
@@ -89,6 +90,7 @@ export type Database = {
           status: string
           sync_frequency: string
         }
+        ComputedFields: never
         Insert: {
           accounts_linked?: number
           category: string
@@ -133,6 +135,7 @@ export type Database = {
           token_expires_at: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access_token: string
           ad_account_id?: string | null
@@ -183,6 +186,7 @@ export type Database = {
           new_status: string
           previous_status: string | null
         }
+        ComputedFields: never
         Insert: {
           campaign_id: number
           changed_at?: string
@@ -229,6 +233,7 @@ export type Database = {
           status: string
           target_leads: number
         }
+        ComputedFields: never
         Insert: {
           budget?: number
           code: string
@@ -294,6 +299,7 @@ export type Database = {
           revenue: number
           spend: number
         }
+        ComputedFields: never
         Insert: {
           campaign_id: number
           clicks?: number
@@ -348,6 +354,7 @@ export type Database = {
           source_url: string | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           activity_type: string
           competitor_id: number
@@ -397,6 +404,7 @@ export type Database = {
           social_followers: number
           web_visits: number
         }
+        ComputedFields: never
         Insert: {
           competitor_id: number
           est_ad_spend?: number
@@ -442,6 +450,7 @@ export type Database = {
           weaknesses: string | null
           website: string
         }
+        ComputedFields: never
         Insert: {
           focus_segments?: string[]
           hq_country: string
@@ -489,6 +498,7 @@ export type Database = {
           title: string
           views: number
         }
+        ComputedFields: never
         Insert: {
           author_id?: number | null
           campaign_id?: number | null
@@ -576,6 +586,7 @@ export type Database = {
           priority: string
           region: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           cpc_index?: number
@@ -617,6 +628,7 @@ export type Database = {
           occurred_at: string
           owner_id: number | null
         }
+        ComputedFields: never
         Insert: {
           activity_type: string
           id?: number
@@ -671,6 +683,7 @@ export type Database = {
           source: string
           stage: string
         }
+        ComputedFields: never
         Insert: {
           avatar_context?: Json | null
           campaign_id?: number | null
@@ -749,6 +762,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           avg_deal_value?: number
           category: string
@@ -779,6 +793,7 @@ export type Database = {
           updated_at: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           account_status?: string
           avatar_url?: string | null
@@ -825,6 +840,7 @@ export type Database = {
           report_type: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           description?: string | null
           format?: string
@@ -875,6 +891,7 @@ export type Database = {
           search_volume: number
           url: string
         }
+        ComputedFields: never
         Insert: {
           clicks?: number
           country_code?: string | null
@@ -936,6 +953,7 @@ export type Database = {
           story_views: number
           video_views: number
         }
+        ComputedFields: never
         Insert: {
           account_id: number
           clicks?: number
@@ -990,6 +1008,7 @@ export type Database = {
           name: string
           platform: string
         }
+        ComputedFields: never
         Insert: {
           country_code?: string | null
           followers?: number
@@ -1049,6 +1068,7 @@ export type Database = {
           story_views: number
           video_views: number
         }
+        ComputedFields: never
         Insert: {
           account_id: number
           author_id?: number | null
@@ -1140,6 +1160,7 @@ export type Database = {
           title: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           capacity_hours?: number
           country_code?: string | null
@@ -1196,6 +1217,7 @@ export type Database = {
           score: number
           tasks_completed: number
         }
+        ComputedFields: never
         Insert: {
           content_published?: number
           id?: number
@@ -1241,6 +1263,7 @@ export type Database = {
           status: string | null
           task_id: number
         }
+        ComputedFields: never
         Insert: {
           author_id?: string | null
           author_name?: string | null
@@ -1291,6 +1314,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           approval_at?: string | null
           approval_by?: string | null
@@ -1353,6 +1377,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1381,6 +1406,7 @@ export type Database = {
           source: string
           users: number
         }
+        ComputedFields: never
         Insert: {
           avg_session_sec?: number
           bounce_rate?: number
@@ -1430,6 +1456,7 @@ export type Database = {
           title: string
           unique_views: number
         }
+        ComputedFields: never
         Insert: {
           avg_time_sec?: number
           bounce_rate?: number
