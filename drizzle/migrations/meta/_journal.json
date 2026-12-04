@@ -99,6 +99,13 @@
       "when": 1796354003907,
       "tag": "0013_active_account_task_access",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796384542319,
+      "tag": "0014_immediate_module_access_revocation",
+      "breakpoints": true
     }
   ]
 }

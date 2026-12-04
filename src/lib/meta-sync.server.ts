@@ -9,6 +9,7 @@
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Database } from "@/integrations/supabase/types";
+import { selectDiscoveredMetaTargets } from "@/lib/meta-targets";
 
 type Tables = Database["public"]["Tables"];
 type CredentialRow = Tables["api_credentials"]["Row"];
@@ -363,15 +364,6 @@ async function loadPages(
     };
   } catch (err) {
     return { pages: [], warning: describeMetaError(err, "pages_show_list") };
-  }
-}
-
-async function loadPageById(pageId: string, token: string): Promise<DiscoveredPage | null> {
-  try {
-    const node = await graphGet<PageNode>(`/${pageId}`, { fields: PAGE_FIELDS }, token);
-    return toDiscoveredPage(node);
-  } catch {
-    return null;
   }
 }
 
@@ -1375,34 +1367,26 @@ export async function testMetaConnectionInternal(input: MetaTestInput): Promise<
   const { pages, warning } = await loadPages(token);
   if (warning) warnings.push(warning);
 
-  let pageList = pages;
-  const explicitPageId = input.pageId?.trim();
-  if (explicitPageId && !pages.some((page) => page.id === explicitPageId)) {
-    const single = await loadPageById(explicitPageId, token);
-    if (single) pageList = [single, ...pages];
-    else warnings.push(`Page ${explicitPageId} could not be read with this token.`);
+  const explicitPageId = input.pageId?.trim() || saved?.page_id?.trim() || null;
+  const pageList = selectDiscoveredMetaTargets(pages, explicitPageId);
+  if (explicitPageId && !pageList.length) {
+    return {
+      ok: false,
+      error: "The selected Facebook Page was not discovered for this token. Refresh discovery and select an available Page.",
+      saved: false,
+    };
   }
 
-  const explicitInstagramId = input.instagramAccountId?.trim();
-  const instagram: { id: string; username: string | null; followers: number }[] = [];
-  for (const page of pageList) {
-    if (page.instagram) instagram.push(page.instagram);
-  }
-  if (explicitInstagramId && !instagram.some((ig) => ig.id === explicitInstagramId)) {
-    try {
-      const node = await graphGet<{ id: string; username?: string; followers_count?: number }>(
-        `/${explicitInstagramId}`,
-        { fields: "username,followers_count" },
-        token,
-      );
-      instagram.push({
-        id: node.id,
-        username: node.username ?? null,
-        followers: Number(node.followers_count ?? 0),
-      });
-    } catch (err) {
-      warnings.push(describeMetaError(err, "instagram_basic"));
-    }
+  const explicitInstagramId =
+    input.instagramAccountId?.trim() || saved?.instagram_account_id?.trim() || null;
+  const discoveredInstagram = pageList.flatMap((page) => (page.instagram ? [page.instagram] : []));
+  const instagram = selectDiscoveredMetaTargets(discoveredInstagram, explicitInstagramId);
+  if (explicitInstagramId && !instagram.length) {
+    return {
+      ok: false,
+      error: "The selected Instagram profile was not discovered under an available Page. Refresh discovery and select an available profile.",
+      saved: false,
+    };
   }
 
   // 3. Ad account access (ads_read).
@@ -1510,8 +1494,8 @@ export async function testMetaConnectionInternal(input: MetaTestInput): Promise<
   const missingColumns = await saveCredential({
     accessToken: token,
     adAccountId,
-    pageId: explicitPageId || saved?.page_id || primaryPage?.id || null,
-    instagramAccountId: explicitInstagramId || saved?.instagram_account_id || igTarget?.id || null,
+    pageId: explicitPageId || primaryPage?.id || null,
+    instagramAccountId: explicitInstagramId || igTarget?.id || null,
     syncFrequency,
     testStatus: "valid",
     testMessage: warnings.length ? warnings.join(" · ") : null,
@@ -1572,10 +1556,11 @@ export async function syncMetaDataInternal(): Promise<MetaSyncSummary> {
   const { pages, warning } = await loadPages(credential.accessToken);
   if (warning) warnings.push(warning);
 
-  let pageList = pages;
-  if (credential.pageId && !pages.some((page) => page.id === credential.pageId)) {
-    const single = await loadPageById(credential.pageId, credential.accessToken);
-    if (single) pageList = [single, ...pages];
+  const pageList = selectDiscoveredMetaTargets(pages, credential.pageId);
+  if (credential.pageId && !pageList.length) {
+    throw new Error(
+      "The saved Facebook Page is no longer available to this token. Refresh discovery and save an available Page before syncing.",
+    );
   }
 
   const explicitPage = credential.pageId
@@ -1602,12 +1587,9 @@ export async function syncMetaDataInternal(): Promise<MetaSyncSummary> {
     });
   }
   if (credential.instagramAccountId && !accounts.has(credential.instagramAccountId)) {
-    const owner = pageList.find((candidate) => candidate.id === credential.pageId) ?? pageList[0];
-    accounts.set(credential.instagramAccountId, {
-      instagram: { id: credential.instagramAccountId, username: null, followers: 0 },
-      pageToken: owner?.pageToken ?? null,
-      pageName: owner?.name ?? "the configured Page",
-    });
+    warnings.push(
+      "The saved Instagram profile is no longer connected to a discovered Page and was not synced. Refresh discovery to update the connection.",
+    );
   }
 
   let posts = 0;

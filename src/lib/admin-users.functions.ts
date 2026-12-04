@@ -198,8 +198,8 @@ export const deleteTeamUser = createServerFn({ method: "POST" })
 
 /**
  * Admin-only: every account with its saved module access.
- * Module access lives in auth app metadata, which the browser cannot read for
- * other people, so the admin screen gets it from the server.
+ * Module access lives in the protected database table, so the admin screen
+ * reads it server-side without relying on possibly stale session claims.
  */
 export const listUserAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -214,13 +214,18 @@ export const listUserAccess = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin.auth.admin.listUsers({ perPage: 1000 });
     if (error) throw new Error(error.message);
+    const { data: accessRows, error: accessError } = await supabaseAdmin
+      .from("user_module_access")
+      .select("user_id, modules");
+    if (accessError) throw new Error("Unable to load saved module access.");
+    const modulesByUser = new Map<string, string[]>(
+      (accessRows ?? []).map((row): [string, string[]] => [row.user_id, row.modules]),
+    );
 
     return data.users.map((u) => ({
       id: u.id,
       email: u.email ?? "",
       lastSignInAt: u.last_sign_in_at ?? null,
-      modules: Array.isArray(u.app_metadata?.["modules"])
-        ? (u.app_metadata["modules"] as string[])
-        : null,
+      modules: modulesByUser.get(u.id) ?? null,
     }));
   });

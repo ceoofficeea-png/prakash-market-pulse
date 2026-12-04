@@ -2,13 +2,20 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { sanitizeConnectorConfig } from "@/lib/connectors/registry";
+import { selectDiscoveredMetaTargets } from "@/lib/meta-targets";
 
 const accessMigration = readFileSync(
   "drizzle/migrations/0013_active_account_task_access.sql",
   "utf8",
 );
+const moduleAccessMigration = readFileSync(
+  "drizzle/migrations/0014_immediate_module_access_revocation.sql",
+  "utf8",
+);
 const userAdminSource = readFileSync("src/lib/user-admin.server.ts", "utf8");
 const teamFunctionsSource = readFileSync("src/lib/team.functions.ts", "utf8");
+const adminUsersSource = readFileSync("src/lib/admin-users.functions.ts", "utf8");
+const metaSyncSource = readFileSync("src/lib/meta-sync.server.ts", "utf8");
 
 function policyDefinition(name: string): string {
   const definition = accessMigration.match(
@@ -42,6 +49,9 @@ describe("selected security remediations", () => {
   it("requires active accounts to read task history", () => {
     expect(policyDefinition("Staff and owners read task updates")).toContain(
       activeAccountClause,
+    );
+    expect(policyDefinition("Team tasks visibility policy")).toContain(
+      "public.has_module_access('team')",
     );
   });
 
@@ -77,5 +87,33 @@ describe("selected security remediations", () => {
       /CREATE OR REPLACE FUNCTION public\.guard_task_self_update\([\s\S]*?\$function\$;/,
     )?.[0];
     expect(trigger).toContain(activeAccountClause);
+  });
+
+  it("checks current module grants from a protected database table", () => {
+    expect(moduleAccessMigration).toContain("CREATE TABLE public.user_module_access");
+    expect(moduleAccessMigration).toContain("SECURITY DEFINER");
+    expect(moduleAccessMigration).toContain("uma.modules @> ARRAY[_module]::text[]");
+    expect(moduleAccessMigration).toContain("raw_app_meta_data -> 'modules'");
+    expect(userAdminSource).toContain('.from("user_module_access").upsert(');
+    expect(adminUsersSource).toContain('.from("user_module_access")');
+    expect(adminUsersSource).not.toContain('u.app_metadata?.["modules"]');
+  });
+
+  it("never fetches a Meta Page or Instagram profile outside token discovery", () => {
+    expect(metaSyncSource).not.toContain("loadPageById");
+    expect(metaSyncSource).toContain("selectDiscoveredMetaTargets(pages, explicitPageId)");
+    expect(metaSyncSource).toContain(
+      "selectDiscoveredMetaTargets(discoveredInstagram, explicitInstagramId)",
+    );
+    expect(metaSyncSource).toContain(
+      "selectDiscoveredMetaTargets(pages, credential.pageId)",
+    );
+    expect(metaSyncSource).not.toContain("`/${explicitInstagramId}`");
+  });
+
+  it("rejects Meta account IDs that the connected token did not discover", () => {
+    const discovered = [{ id: "page-1", name: "Prakash Pump" }];
+    expect(selectDiscoveredMetaTargets(discovered, "page-1")).toEqual(discovered);
+    expect(selectDiscoveredMetaTargets(discovered, "unrelated-page")).toEqual([]);
   });
 });

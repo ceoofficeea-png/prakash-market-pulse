@@ -104,7 +104,6 @@ export async function createLoginUser(input: {
     password: input.password,
     email_confirm: true,
     user_metadata: { full_name: input.fullName, username },
-    app_metadata: { modules: input.modules },
   });
   if (error || !created.user) throw new Error(error?.message ?? "Could not create the login");
 
@@ -118,6 +117,7 @@ export async function createLoginUser(input: {
     .upsert({ id: userId, full_name: input.fullName, email: contactEmail || email, username });
   if (profileErr) throw new Error(profileErr.message);
 
+  await setUserModules(userId, input.modules);
   await setUserRole(userId, input.role);
   return { userId, username };
 }
@@ -204,13 +204,18 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-/** Replace the module list on a user's app metadata (admin-only data). */
+/** Replace the current database-backed module grant for a user. */
 export async function setUserModules(userId: string, modules: string[]): Promise<void> {
   const admin = await adminClient();
-  const { data, error } = await admin.auth.admin.getUserById(userId);
-  if (error || !data.user) throw new Error(error?.message ?? "Unknown user");
-  const { error: updateError } = await admin.auth.admin.updateUserById(userId, {
-    app_metadata: { ...data.user.app_metadata, modules },
-  });
-  if (updateError) throw new Error(updateError.message);
+  const { error } = await admin.from("user_module_access").upsert(
+    {
+      user_id: userId,
+      modules,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" },
+  );
+  if (error) {
+    throw new Error("Unable to save the user's module access.");
+  }
 }

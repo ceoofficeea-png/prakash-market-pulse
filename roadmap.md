@@ -31,3 +31,8 @@
 - [x] Prakash AI Avatar analytics tab on /ai (KPIs, model breakdown, sentiment tags, conversion funnel)
 - [x] CRM: "Prakash AI Avatar" lead source filter/badge + avatar consultation panel on lead detail
 - [x] Overview: AI Avatar summary strip linking to avatar analytics
+
+## Selected security remediation
+- [x] Apply module-access changes immediately using protected database grants
+- [x] Restrict Meta Page and Instagram imports to accounts discovered for the saved token
+- [ ] Restrict website connector destinations to approved domains — waiting for the owner to confirm which domains must remain supported

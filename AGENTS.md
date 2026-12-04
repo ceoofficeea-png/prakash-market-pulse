@@ -23,3 +23,4 @@
 - tsconfig uses exactOptionalPropertyTypes + noUncheckedIndexedAccess: declare optional props as `prop?: T | undefined`.
 - Period comparisons use inclusive rolling windows and an immediately preceding equal-length window from `src/lib/periods.ts`, so every module compares consistent ranges.
 - The social module is organic-only (no messaging channels) and reads `social_accounts`, `social_account_daily` and `social_posts` through the `social_breakdown` RPC (`src/lib/social-data.ts`); `src/lib/social-platforms.ts` keeps only the platform catalogue and metric types.
+- Per-user module grants live in `public.user_module_access` and RLS checks use current database state rather than session claims, so revocations take effect immediately.

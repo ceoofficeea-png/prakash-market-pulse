@@ -1370,6 +1370,33 @@ export type Database = {
           },
         ]
       }
+      user_module_access: {
+        Row: {
+          modules: string[]
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          modules: string[]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          modules?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_module_access_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string
