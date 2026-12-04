@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { CONNECTOR_IDS, type ConnectorId } from "@/lib/connectors/registry";
+import {
+  CONNECTOR_IDS,
+  isAllowedConnectorConfigKey,
+  type ConnectorId,
+} from "@/lib/connectors/registry";
 import { requireRole } from "@/lib/user-admin.server";
 
 const providerEnum = z.enum(CONNECTOR_IDS);
@@ -13,6 +17,25 @@ const configSchema = z.record(z.string().max(4000)).default({});
 const testInput = z.object({
   provider: providerEnum,
   config: configSchema,
+}).superRefine(({ provider, config }, context) => {
+  for (const [key, value] of Object.entries(config)) {
+    if (!isAllowedConnectorConfigKey(provider, key)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["config", key],
+        message: "This setting is not supported for the selected connection.",
+      });
+    } else if (
+      key === "syncFrequency" &&
+      value !== "Daily" && value !== "Hourly" && value !== "Manual"
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["config", key],
+        message: "Choose a supported sync frequency.",
+      });
+    }
+  }
 });
 
 const syncInput = z.object({

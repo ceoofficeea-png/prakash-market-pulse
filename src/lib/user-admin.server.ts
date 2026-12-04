@@ -22,12 +22,25 @@ export async function callerRoles(supabase: Client, userId: string): Promise<App
   return (data ?? []).map((r) => r.role as AppRole);
 }
 
+export async function requireActiveAccount(supabase: Client, userId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("account_status")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Unable to verify account access.");
+  if (data?.account_status.trim().toLowerCase() !== "active") {
+    throw new Error("This account is inactive or unavailable.");
+  }
+}
+
 export async function requireRole(
   supabase: Client,
   userId: string,
   roles: AppRole[],
   message: string,
 ): Promise<void> {
+  await requireActiveAccount(supabase, userId);
   const held = await callerRoles(supabase, userId);
   if (!held.some((r) => roles.includes(r))) throw new Error(message);
 }

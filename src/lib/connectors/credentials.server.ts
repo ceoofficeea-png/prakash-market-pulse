@@ -13,7 +13,12 @@
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { CONNECTORS, type ConnectorId } from "@/lib/connectors/registry";
+import {
+  CONNECTORS,
+  findConnector,
+  sanitizeConnectorConfig,
+  type ConnectorId,
+} from "@/lib/connectors/registry";
 import { isRecord } from "@/lib/connectors/http.server";
 import type { ConnectorConfig } from "@/lib/connectors/types";
 
@@ -100,14 +105,8 @@ function secondaryId(config: ConnectorConfig): string {
   return config.channelId?.trim() || config.handle?.trim() || config.profileId?.trim() || "";
 }
 
-export function cleanConnectorConfig(config: ConnectorConfig): ConnectorConfig {
-  const clean: ConnectorConfig = {};
-  for (const [key, value] of Object.entries(config)) {
-    if (typeof value === "string" && value.trim()) {
-      clean[key as keyof ConnectorConfig] = value.trim() as never;
-    }
-  }
-  return clean;
+export function cleanConnectorConfig(config: unknown, id: ConnectorId): ConnectorConfig {
+  return sanitizeConnectorConfig(id, config);
 }
 
 export async function readCredentialRow(provider: string): Promise<CredentialRow | null> {
@@ -125,6 +124,8 @@ export async function readCredentialRow(provider: string): Promise<CredentialRow
 /** Full saved configuration: JSONB metadata first, dedicated columns as backstop. */
 export function configFromRow(row: CredentialRow | null): ConnectorConfig {
   if (!row) return {};
+  const definition = findConnector(row.provider);
+  if (!definition) return {};
   const config: ConnectorConfig = {};
   if (row.access_token) config.accessToken = row.access_token;
   if (row.ad_account_id) config.adAccountId = row.ad_account_id;
@@ -140,7 +141,7 @@ export function configFromRow(row: CredentialRow | null): ConnectorConfig {
 
   const metadata: unknown = row.metadata;
   if (isRecord(metadata)) {
-    const saved = cleanConnectorConfig(metadata as ConnectorConfig);
+    const saved = cleanConnectorConfig(metadata, definition.id);
     return { ...config, ...saved };
   }
   return config;
@@ -194,7 +195,7 @@ export async function saveConnectorCredentials(
   const existing = await readCredentialRow(definition.provider);
   const merged: ConnectorConfig = {
     ...configFromRow(existing),
-    ...cleanConnectorConfig(input.config),
+    ...cleanConnectorConfig(input.config, input.id),
   };
   if (input.config.syncFrequency) merged.syncFrequency = input.config.syncFrequency;
 

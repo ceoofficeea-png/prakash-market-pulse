@@ -435,6 +435,41 @@ export function findConnector(provider: string): ConnectorDefinition | undefined
   return Object.values(CONNECTORS).find((connector) => connector.provider.toLowerCase() === needle);
 }
 
+export function isAllowedConnectorConfigKey(id: ConnectorId, key: string): boolean {
+  return key === "syncFrequency" || CONNECTORS[id].fields.some((field) => field.key === key);
+}
+
+export function sanitizeConnectorConfig(
+  id: ConnectorId,
+  input: unknown,
+): Partial<Record<FieldKey, string>> & { syncFrequency?: SyncFrequency } {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return {};
+
+  const allowedFields = new Set(CONNECTORS[id].fields.map((field) => field.key));
+  const values = input as Record<string, unknown>;
+  const clean: Partial<Record<FieldKey, string>> & { syncFrequency?: SyncFrequency } = {};
+
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "syncFrequency") {
+      if (value === "Daily" || value === "Hourly" || value === "Manual") {
+        clean.syncFrequency = value;
+      }
+      continue;
+    }
+    if (
+      !allowedFields.has(key as FieldKey) ||
+      typeof value !== "string" ||
+      value.length > 4000 ||
+      !value.trim()
+    ) {
+      continue;
+    }
+    clean[key as FieldKey] = value.trim();
+  }
+
+  return clean;
+}
+
 export function isConnectorId(value: string): value is ConnectorId {
   return (CONNECTOR_IDS as readonly string[]).includes(value);
 }

@@ -103,7 +103,10 @@ export async function testConnectorInternal(
     };
   }
 
-  const config: ConnectorConfig = { ...configFromRow(row), ...cleanConnectorConfig(input) };
+  const config: ConnectorConfig = {
+    ...configFromRow(row),
+    ...cleanConnectorConfig(input, id),
+  };
   const missing = missingFields(id, config);
   if (missing.length) {
     return {

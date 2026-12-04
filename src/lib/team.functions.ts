@@ -7,7 +7,12 @@ import type { Database } from "@/integrations/supabase/types";
 import { TASK_STATUSES } from "@/lib/format";
 import { USERNAME_PATTERN } from "@/lib/login-identifier";
 import { ALL_MODULE_IDS } from "@/lib/permissions";
-import { callerRoles, createLoginUser, requireRole } from "@/lib/user-admin.server";
+import {
+  callerRoles,
+  createLoginUser,
+  requireActiveAccount,
+  requireRole,
+} from "@/lib/user-admin.server";
 
 type TaskPatch = Database["public"]["Tables"]["team_tasks"]["Update"];
 type SessionClient = SupabaseClient<Database>;
@@ -146,6 +151,7 @@ export const updateMyTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => progressInput.parse(data))
   .handler(async ({ data, context }) => {
+    await requireActiveAccount(context.supabase, context.userId);
     const roles = await callerRoles(context.supabase, context.userId);
     const isStaff = roles.includes("admin") || roles.includes("manager");
 
@@ -230,6 +236,7 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => decisionInput.parse(data))
   .handler(async ({ data, context }) => {
+    await requireActiveAccount(context.supabase, context.userId);
     const roles = await callerRoles(context.supabase, context.userId);
     const isStaff = roles.includes("admin") || roles.includes("manager");
 
