@@ -254,7 +254,7 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
     if (taskErr) {
       if (missingColumn(taskErr.message)) {
         throw new Error(
-          "Approvals are not enabled on this database yet. Run drizzle/migrations/0014_task_approvals.sql.",
+          "Task approvals are unavailable. Please contact an administrator.",
         );
       }
       throw new Error(taskErr.message);
@@ -276,7 +276,7 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
     const pending = (task as { approval_status?: string }).approval_status;
     if (pending === undefined) {
       throw new Error(
-        "Approvals are not enabled on this database yet. Run drizzle/migrations/0014_task_approvals.sql.",
+        "Task approvals are unavailable. Please contact an administrator.",
       );
     }
     if (pending !== "pending") throw new Error("This request has already been decided.");

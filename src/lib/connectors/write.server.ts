@@ -178,12 +178,12 @@ export async function replaceAccountDaily(
     .eq("account_id", accountId)
     .gte("date", from)
     .lte("date", to);
-  if (deleteError) throw new Error(`social_account_daily: ${deleteError.message}`);
+  if (deleteError) throw new Error("Could not save account activity data.");
 
   const { error } = await supabaseAdmin
     .from("social_account_daily")
     .insert(rows.map((row) => ({ account_id: accountId, ...row })));
-  if (error) throw new Error(`social_account_daily: ${error.message}`);
+  if (error) throw new Error("Could not save account activity data.");
   return rows.length;
 }
 

@@ -35,4 +35,7 @@
 ## Selected security remediation
 - [x] Apply module-access changes immediately using protected database grants
 - [x] Restrict Meta Page and Instagram imports to accounts discovered for the saved token
+- [x] Restrict report reads to users granted access to the reports module
+- [x] Remove internal setup paths and database details from task and sync errors
+- [x] Remove administrator assignment from public first-signup flow
 - [ ] Restrict website connector destinations to approved domains — waiting for the owner to confirm which domains must remain supported
