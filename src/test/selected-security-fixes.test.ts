@@ -5,6 +5,10 @@ const migration = readFileSync(
   "drizzle/migrations/0015_reports_access_and_signup_role_safety.sql",
   "utf8",
 );
+const moduleScopedReadsMigration = readFileSync(
+  "drizzle/migrations/0016_scope_leads_social_reads.sql",
+  "utf8",
+);
 const teamFunctions = readFileSync("src/lib/team.functions.ts", "utf8");
 const connectorWrites = readFileSync("src/lib/connectors/write.server.ts", "utf8");
 
@@ -15,6 +19,24 @@ describe("selected security fixes", () => {
     )?.[0];
 
     expect(policy).toContain("has_module_access('reports')");
+    expect(policy).toContain("has_any_role");
+  });
+
+  it("restricts customer lead reads to accounts granted the CRM module", () => {
+    const policy = moduleScopedReadsMigration.match(
+      /CREATE POLICY "Staff roles can read leads" ON public\.leads[\s\S]*?;/,
+    )?.[0];
+
+    expect(policy).toContain("has_module_access('crm')");
+    expect(policy).toContain("has_any_role");
+  });
+
+  it("restricts social post reads to accounts granted the Social module", () => {
+    const policy = moduleScopedReadsMigration.match(
+      /CREATE POLICY "Team members with a role can read" ON public\.social_posts[\s\S]*?;/,
+    )?.[0];
+
+    expect(policy).toContain("has_module_access('social')");
     expect(policy).toContain("has_any_role");
   });
 
@@ -43,5 +65,13 @@ describe("selected security fixes", () => {
     expect(replaceAccountDaily).not.toContain("social_account_daily:");
     expect(replaceAccountDaily).not.toContain("deleteError.message");
     expect(replaceAccountDaily).not.toContain("error.message");
+  });
+
+  it("returns generic errors when connector reference data cannot be loaded", () => {
+    expect(connectorWrites).toContain(
+      "Connector setup could not be completed. Please try again later.",
+    );
+    expect(connectorWrites).not.toContain("campaigns.error.message");
+    expect(connectorWrites).not.toContain("countries.error.message");
   });
 });

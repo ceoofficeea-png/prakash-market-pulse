@@ -34,6 +34,7 @@
 
 ## Selected security remediation
 - [x] Apply module-access changes immediately using protected database grants
+- [x] Enforce current module grants on CRM lead and Social post reads
 - [x] Restrict Meta Page and Instagram imports to accounts discovered for the saved token
 - [x] Restrict report reads to users granted access to the reports module
 - [x] Remove internal setup paths and database details from task and sync errors
