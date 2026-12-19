@@ -30,6 +30,7 @@ export type Database = {
           summary: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           campaign_id?: number | null
           confidence?: number
@@ -89,6 +90,7 @@ export type Database = {
           status: string
           sync_frequency: string
         }
+        ComputedFields: never
         Insert: {
           accounts_linked?: number
           category: string
@@ -118,48 +120,58 @@ export type Database = {
           access_token: string
           ad_account_id: string | null
           created_at: string
-          id: number
+          id: string
           instagram_account_id: string | null
+          is_active: boolean
           last_sync_at: string | null
-          metadata: Json | null
           last_tested_at: string | null
+          metadata: Json | null
           page_id: string | null
           provider: string
+          refresh_token: string | null
           sync_frequency: string | null
           test_message: string | null
           test_status: string | null
+          token_expires_at: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access_token: string
           ad_account_id?: string | null
           created_at?: string
-          id?: number
+          id?: string
           instagram_account_id?: string | null
+          is_active?: boolean
           last_sync_at?: string | null
-          metadata?: Json | null
           last_tested_at?: string | null
+          metadata?: Json | null
           page_id?: string | null
           provider: string
+          refresh_token?: string | null
           sync_frequency?: string | null
           test_message?: string | null
           test_status?: string | null
+          token_expires_at?: string | null
           updated_at?: string
         }
         Update: {
           access_token?: string
           ad_account_id?: string | null
           created_at?: string
-          id?: number
+          id?: string
           instagram_account_id?: string | null
+          is_active?: boolean
           last_sync_at?: string | null
-          metadata?: Json | null
           last_tested_at?: string | null
+          metadata?: Json | null
           page_id?: string | null
           provider?: string
+          refresh_token?: string | null
           sync_frequency?: string | null
           test_message?: string | null
           test_status?: string | null
+          token_expires_at?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -174,6 +186,7 @@ export type Database = {
           new_status: string
           previous_status: string | null
         }
+        ComputedFields: never
         Insert: {
           campaign_id: number
           changed_at?: string
@@ -220,6 +233,7 @@ export type Database = {
           status: string
           target_leads: number
         }
+        ComputedFields: never
         Insert: {
           budget?: number
           code: string
@@ -285,6 +299,7 @@ export type Database = {
           revenue: number
           spend: number
         }
+        ComputedFields: never
         Insert: {
           campaign_id: number
           clicks?: number
@@ -339,6 +354,7 @@ export type Database = {
           source_url: string | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           activity_type: string
           competitor_id: number
@@ -388,6 +404,7 @@ export type Database = {
           social_followers: number
           web_visits: number
         }
+        ComputedFields: never
         Insert: {
           competitor_id: number
           est_ad_spend?: number
@@ -433,6 +450,7 @@ export type Database = {
           weaknesses: string | null
           website: string
         }
+        ComputedFields: never
         Insert: {
           focus_segments?: string[]
           hq_country: string
@@ -480,6 +498,7 @@ export type Database = {
           title: string
           views: number
         }
+        ComputedFields: never
         Insert: {
           author_id?: number | null
           campaign_id?: number | null
@@ -567,6 +586,7 @@ export type Database = {
           priority: string
           region: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           cpc_index?: number
@@ -608,6 +628,7 @@ export type Database = {
           occurred_at: string
           owner_id: number | null
         }
+        ComputedFields: never
         Insert: {
           activity_type: string
           id?: number
@@ -662,6 +683,7 @@ export type Database = {
           source: string
           stage: string
         }
+        ComputedFields: never
         Insert: {
           avatar_context?: Json | null
           campaign_id?: number | null
@@ -740,6 +762,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           avg_deal_value?: number
           category: string
@@ -770,6 +793,7 @@ export type Database = {
           updated_at: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           account_status?: string
           avatar_url?: string | null
@@ -798,6 +822,7 @@ export type Database = {
           id?: string
           job_title?: string | null
           updated_at?: string
+          username?: string | null
         }
         Relationships: []
       }
@@ -815,6 +840,7 @@ export type Database = {
           report_type: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           description?: string | null
           format?: string
@@ -851,328 +877,45 @@ export type Database = {
           },
         ]
       }
-      seo_audit_issues: {
-        Row: {
-          affected_urls: number
-          audit_id: number
-          category: string
-          created_at: string
-          detail: string | null
-          id: number
-          sample_url: string | null
-          severity: string
-          title: string
-        }
-        Insert: {
-          affected_urls?: number
-          audit_id: number
-          category: string
-          created_at?: string
-          detail?: string | null
-          id?: number
-          sample_url?: string | null
-          severity?: string
-          title: string
-        }
-        Update: {
-          affected_urls?: number
-          audit_id?: number
-          category?: string
-          created_at?: string
-          detail?: string | null
-          id?: number
-          sample_url?: string | null
-          severity?: string
-          title?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "seo_audit_issues_audit_id_fkey"
-            columns: ["audit_id"]
-            isOneToOne: false
-            referencedRelation: "seo_site_audits"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      seo_backlink_daily: {
-        Row: {
-          authority_score: number | null
-          created_at: string
-          data_source: string
-          date: string
-          follow_links: number | null
-          id: number
-          lost_backlinks: number | null
-          new_backlinks: number | null
-          nofollow_links: number | null
-          referring_domains: number | null
-          total_backlinks: number | null
-        }
-        Insert: {
-          authority_score?: number | null
-          created_at?: string
-          data_source?: string
-          date: string
-          follow_links?: number | null
-          id?: number
-          lost_backlinks?: number | null
-          new_backlinks?: number | null
-          nofollow_links?: number | null
-          referring_domains?: number | null
-          total_backlinks?: number | null
-        }
-        Update: {
-          authority_score?: number | null
-          created_at?: string
-          data_source?: string
-          date?: string
-          follow_links?: number | null
-          id?: number
-          lost_backlinks?: number | null
-          new_backlinks?: number | null
-          nofollow_links?: number | null
-          referring_domains?: number | null
-          total_backlinks?: number | null
-        }
-        Relationships: []
-      }
-      seo_backlinks: {
-        Row: {
-          anchor_text: string | null
-          created_at: string
-          data_source: string
-          domain_authority: number | null
-          first_seen: string | null
-          id: number
-          is_follow: boolean
-          is_lost: boolean
-          is_new: boolean
-          last_seen: string | null
-          page_authority: number | null
-          source_url: string
-          target_url: string
-        }
-        Insert: {
-          anchor_text?: string | null
-          created_at?: string
-          data_source?: string
-          domain_authority?: number | null
-          first_seen?: string | null
-          id?: number
-          is_follow?: boolean
-          is_lost?: boolean
-          is_new?: boolean
-          last_seen?: string | null
-          page_authority?: number | null
-          source_url: string
-          target_url: string
-        }
-        Update: {
-          anchor_text?: string | null
-          created_at?: string
-          data_source?: string
-          domain_authority?: number | null
-          first_seen?: string | null
-          id?: number
-          is_follow?: boolean
-          is_lost?: boolean
-          is_new?: boolean
-          last_seen?: string | null
-          page_authority?: number | null
-          source_url?: string
-          target_url?: string
-        }
-        Relationships: []
-      }
-      seo_brand_terms: {
-        Row: {
-          country_code: string | null
-          created_at: string
-          id: number
-          term: string
-        }
-        Insert: {
-          country_code?: string | null
-          created_at?: string
-          id?: number
-          term: string
-        }
-        Update: {
-          country_code?: string | null
-          created_at?: string
-          id?: number
-          term?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "seo_brand_terms_country_code_fkey"
-            columns: ["country_code"]
-            isOneToOne: false
-            referencedRelation: "countries"
-            referencedColumns: ["code"]
-          },
-        ]
-      }
-      seo_keyword_history: {
-        Row: {
-          checked_at: string
-          clicks: number
-          country_code: string | null
-          cpc: number | null
-          created_at: string
-          data_source: string
-          device: string
-          difficulty: number | null
-          id: number
-          impressions: number
-          intent: string | null
-          keyword_id: number
-          language: string
-          location_id: number | null
-          position: number | null
-          prev_position: number | null
-          search_engine: string
-          search_volume: number | null
-          serp_features: string[]
-          url: string | null
-        }
-        Insert: {
-          checked_at?: string
-          clicks?: number
-          country_code?: string | null
-          cpc?: number | null
-          created_at?: string
-          data_source?: string
-          device?: string
-          difficulty?: number | null
-          id?: number
-          impressions?: number
-          intent?: string | null
-          keyword_id: number
-          language?: string
-          location_id?: number | null
-          position?: number | null
-          prev_position?: number | null
-          search_engine?: string
-          search_volume?: number | null
-          serp_features?: string[]
-          url?: string | null
-        }
-        Update: {
-          checked_at?: string
-          clicks?: number
-          country_code?: string | null
-          cpc?: number | null
-          created_at?: string
-          data_source?: string
-          device?: string
-          difficulty?: number | null
-          id?: number
-          impressions?: number
-          intent?: string | null
-          keyword_id?: number
-          language?: string
-          location_id?: number | null
-          position?: number | null
-          prev_position?: number | null
-          search_engine?: string
-          search_volume?: number | null
-          serp_features?: string[]
-          url?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "seo_keyword_history_country_code_fkey"
-            columns: ["country_code"]
-            isOneToOne: false
-            referencedRelation: "countries"
-            referencedColumns: ["code"]
-          },
-          {
-            foreignKeyName: "seo_keyword_history_keyword_id_fkey"
-            columns: ["keyword_id"]
-            isOneToOne: false
-            referencedRelation: "seo_keywords"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "seo_keyword_history_location_id_fkey"
-            columns: ["location_id"]
-            isOneToOne: false
-            referencedRelation: "seo_locations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       seo_keywords: {
         Row: {
-          checked_at: string | null
           clicks: number
           country_code: string | null
-          cpc: number | null
-          data_source: string
-          device: string
           difficulty: number
           id: number
           impressions: number
-          intent: string | null
           keyword: string
-          language: string
-          location_id: number | null
           position: number
           prev_position: number
           product_id: string | null
-          search_engine: string
           search_volume: number
-          serp_features: string[]
-          updated_at: string
           url: string
         }
+        ComputedFields: never
         Insert: {
-          checked_at?: string | null
           clicks?: number
           country_code?: string | null
-          cpc?: number | null
-          data_source?: string
-          device?: string
           difficulty?: number
           id?: number
           impressions?: number
-          intent?: string | null
           keyword: string
-          language?: string
-          location_id?: number | null
           position: number
           prev_position: number
           product_id?: string | null
-          search_engine?: string
           search_volume?: number
-          serp_features?: string[]
-          updated_at?: string
           url: string
         }
         Update: {
-          checked_at?: string | null
           clicks?: number
           country_code?: string | null
-          cpc?: number | null
-          data_source?: string
-          device?: string
           difficulty?: number
           id?: number
           impressions?: number
-          intent?: string | null
           keyword?: string
-          language?: string
-          location_id?: number | null
           position?: number
           prev_position?: number
           product_id?: string | null
-          search_engine?: string
           search_volume?: number
-          serp_features?: string[]
-          updated_at?: string
           url?: string
         }
         Relationships: [
@@ -1184,13 +927,6 @@ export type Database = {
             referencedColumns: ["code"]
           },
           {
-            foreignKeyName: "seo_keywords_location_id_fkey"
-            columns: ["location_id"]
-            isOneToOne: false
-            referencedRelation: "seo_locations"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "seo_keywords_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
@@ -1198,179 +934,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      seo_locations: {
-        Row: {
-          city_name: string | null
-          country_code: string
-          created_at: string
-          id: number
-          location_type: string
-          state_name: string | null
-        }
-        Insert: {
-          city_name?: string | null
-          country_code: string
-          created_at?: string
-          id?: number
-          location_type?: string
-          state_name?: string | null
-        }
-        Update: {
-          city_name?: string | null
-          country_code?: string
-          created_at?: string
-          id?: number
-          location_type?: string
-          state_name?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "seo_locations_country_code_fkey"
-            columns: ["country_code"]
-            isOneToOne: false
-            referencedRelation: "countries"
-            referencedColumns: ["code"]
-          },
-        ]
-      }
-      seo_search_daily: {
-        Row: {
-          clicks: number
-          country_code: string
-          created_at: string
-          data_source: string
-          date: string
-          device: string
-          id: number
-          impressions: number
-          location_id: number | null
-          position_sum: number
-          queries: number
-          search_engine: string
-        }
-        Insert: {
-          clicks?: number
-          country_code: string
-          created_at?: string
-          data_source?: string
-          date: string
-          device?: string
-          id?: number
-          impressions?: number
-          location_id?: number | null
-          position_sum?: number
-          queries?: number
-          search_engine?: string
-        }
-        Update: {
-          clicks?: number
-          country_code?: string
-          created_at?: string
-          data_source?: string
-          date?: string
-          device?: string
-          id?: number
-          impressions?: number
-          location_id?: number | null
-          position_sum?: number
-          queries?: number
-          search_engine?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "seo_search_daily_country_code_fkey"
-            columns: ["country_code"]
-            isOneToOne: false
-            referencedRelation: "countries"
-            referencedColumns: ["code"]
-          },
-          {
-            foreignKeyName: "seo_search_daily_location_id_fkey"
-            columns: ["location_id"]
-            isOneToOne: false
-            referencedRelation: "seo_locations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      seo_site_audits: {
-        Row: {
-          data_source: string
-          error_count: number
-          finished_at: string | null
-          health_score: number | null
-          id: number
-          notice_count: number
-          pages_crawled: number
-          started_at: string
-          status: string
-          triggered_by: string | null
-          warning_count: number
-        }
-        Insert: {
-          data_source?: string
-          error_count?: number
-          finished_at?: string | null
-          health_score?: number | null
-          id?: number
-          notice_count?: number
-          pages_crawled?: number
-          started_at?: string
-          status?: string
-          triggered_by?: string | null
-          warning_count?: number
-        }
-        Update: {
-          data_source?: string
-          error_count?: number
-          finished_at?: string | null
-          health_score?: number | null
-          id?: number
-          notice_count?: number
-          pages_crawled?: number
-          started_at?: string
-          status?: string
-          triggered_by?: string | null
-          warning_count?: number
-        }
-        Relationships: []
-      }
-      seo_sync_logs: {
-        Row: {
-          finished_at: string | null
-          id: number
-          message: string | null
-          module: string
-          provider: string
-          rows_written: number
-          started_at: string
-          status: string
-          triggered_by: string | null
-        }
-        Insert: {
-          finished_at?: string | null
-          id?: number
-          message?: string | null
-          module?: string
-          provider: string
-          rows_written?: number
-          started_at?: string
-          status?: string
-          triggered_by?: string | null
-        }
-        Update: {
-          finished_at?: string | null
-          id?: number
-          message?: string | null
-          module?: string
-          provider?: string
-          rows_written?: number
-          started_at?: string
-          status?: string
-          triggered_by?: string | null
-        }
-        Relationships: []
       }
       social_account_daily: {
         Row: {
@@ -1390,6 +953,7 @@ export type Database = {
           story_views: number
           video_views: number
         }
+        ComputedFields: never
         Insert: {
           account_id: number
           clicks?: number
@@ -1444,6 +1008,7 @@ export type Database = {
           name: string
           platform: string
         }
+        ComputedFields: never
         Insert: {
           country_code?: string | null
           followers?: number
@@ -1503,6 +1068,7 @@ export type Database = {
           story_views: number
           video_views: number
         }
+        ComputedFields: never
         Insert: {
           account_id: number
           author_id?: number | null
@@ -1594,6 +1160,7 @@ export type Database = {
           title: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           capacity_hours?: number
           country_code?: string | null
@@ -1650,6 +1217,7 @@ export type Database = {
           score: number
           tasks_completed: number
         }
+        ComputedFields: never
         Insert: {
           content_published?: number
           id?: number
@@ -1695,6 +1263,7 @@ export type Database = {
           status: string | null
           task_id: number
         }
+        ComputedFields: never
         Insert: {
           author_id?: string | null
           author_name?: string | null
@@ -1745,6 +1314,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           approval_at?: string | null
           approval_by?: string | null
@@ -1802,48 +1372,75 @@ export type Database = {
       }
       user_active_sessions: {
         Row: {
-          id: number
+          id: string
+          ip_address: string | null
           is_active: boolean
           last_active_at: string
+          logged_in_at: string
           session_token: string
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          id?: number
+          id?: string
+          ip_address?: string | null
           is_active?: boolean
           last_active_at?: string
+          logged_in_at?: string
           session_token: string
           user_agent?: string | null
           user_id: string
         }
         Update: {
-          id?: number
+          id?: string
+          ip_address?: string | null
           is_active?: boolean
           last_active_at?: string
+          logged_in_at?: string
           session_token?: string
           user_agent?: string | null
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "user_active_sessions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_module_access: {
         Row: {
           can_upload_excel: boolean
+          modules: string[]
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           can_upload_excel?: boolean
+          modules: string[]
           updated_at?: string
           user_id: string
         }
         Update: {
           can_upload_excel?: boolean
+          modules?: string[]
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "user_module_access_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {
@@ -1852,6 +1449,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1870,7 +1468,6 @@ export type Database = {
         Row: {
           avg_session_sec: number
           bounce_rate: number
-          channel_group: string | null
           conversions: number
           country_code: string
           date: string
@@ -1881,10 +1478,10 @@ export type Database = {
           source: string
           users: number
         }
+        ComputedFields: never
         Insert: {
           avg_session_sec?: number
           bounce_rate?: number
-          channel_group?: string | null
           conversions?: number
           country_code: string
           date: string
@@ -1898,7 +1495,6 @@ export type Database = {
         Update: {
           avg_session_sec?: number
           bounce_rate?: number
-          channel_group?: string | null
           conversions?: number
           country_code?: string
           date?: string
@@ -1932,6 +1528,7 @@ export type Database = {
           title: string
           unique_views: number
         }
+        ComputedFields: never
         Insert: {
           avg_time_sec?: number
           bounce_rate?: number
@@ -1963,10 +1560,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      admin_terminate_user_session: {
-        Args: { _target_user_id: string }
-        Returns: number
-      }
       admin_set_user_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1974,14 +1567,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_terminate_user_session: {
+        Args: { _target_user_id: string }
+        Returns: boolean
+      }
       can_user_upload_excel: {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
-      check_user_active_session: {
-        Args: { _user_id: string }
-        Returns: boolean
-      }
+      check_user_active_session: { Args: { _user_id: string }; Returns: Json }
       deactivate_user_session: {
         Args: { _session_token: string }
         Returns: boolean
@@ -1993,6 +1587,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_module_access: { Args: { _module: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -2021,115 +1616,6 @@ export type Database = {
           leads: number
           revenue: number
           spend: number
-        }[]
-      }
-      seo_audit_latest: {
-        Args: Record<string, never>
-        Returns: {
-          data_source: string
-          error_count: number
-          finished_at: string | null
-          health_score: number | null
-          id: number
-          notice_count: number
-          pages_crawled: number
-          started_at: string
-          status: string
-          warning_count: number
-        }[]
-      }
-      seo_backlink_summary: {
-        Args: {
-          p_from: string
-          p_source?: string
-          p_to: string
-        }
-        Returns: {
-          authority_score: number | null
-          data_source: string
-          date: string
-          follow_links: number | null
-          lost_backlinks: number | null
-          new_backlinks: number | null
-          nofollow_links: number | null
-          prev_referring_domains: number | null
-          prev_total_backlinks: number | null
-          referring_domains: number | null
-          total_backlinks: number | null
-        }[]
-      }
-      seo_keyword_history_trend: {
-        Args: {
-          p_device?: string
-          p_engine?: string
-          p_from: string
-          p_keyword_id: number
-          p_language?: string
-          p_location_id?: number
-          p_to: string
-        }
-        Returns: {
-          checked_at: string
-          clicks: number
-          impressions: number
-          position: number | null
-          search_volume: number | null
-          url: string | null
-        }[]
-      }
-      seo_keyword_rankings: {
-        Args: {
-          p_countries?: string[]
-          p_device?: string
-          p_engine?: string
-          p_from: string
-          p_language?: string
-          p_location_id?: number
-          p_search?: string
-          p_source?: string
-          p_to: string
-        }
-        Returns: {
-          checked_at: string
-          city_name: string | null
-          clicks: number
-          country_code: string | null
-          cpc: number | null
-          data_source: string
-          device: string
-          difficulty: number | null
-          impressions: number
-          keyword: string
-          keyword_id: number
-          language: string
-          location_id: number | null
-          position: number | null
-          position_change: number | null
-          prev_position: number | null
-          search_engine: string
-          search_volume: number | null
-          serp_features: string[]
-          state_name: string | null
-          url: string | null
-        }[]
-      }
-      seo_search_summary: {
-        Args: {
-          p_countries?: string[]
-          p_device?: string
-          p_dim: string
-          p_engine?: string
-          p_from: string
-          p_location_id?: number
-          p_to: string
-        }
-        Returns: {
-          avg_position: number | null
-          clicks: number
-          ctr: number | null
-          impressions: number
-          key: string
-          queries: number
         }[]
       }
       social_breakdown: {
