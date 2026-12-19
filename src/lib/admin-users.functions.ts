@@ -222,8 +222,8 @@ export const deleteTeamUser = createServerFn({ method: "POST" })
 
 /**
  * Admin-only: every account with its saved module access.
- * Module access lives in auth app metadata, which the browser cannot read for
- * other people, so the admin screen gets it from the server.
+ * Module access lives in the protected access table, so the admin screen reads
+ * the current database-backed grants rather than stale session metadata.
  */
 export const listUserAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -244,7 +244,7 @@ export const listUserAccess = createServerFn({ method: "GET" })
         .select("user_id, user_agent, last_active_at")
         .eq("is_active", true)
         .gte("last_active_at", since),
-      supabaseAdmin.from("user_module_access").select("user_id, can_upload_excel"),
+      supabaseAdmin.from("user_module_access").select("user_id, modules, can_upload_excel"),
     ]);
     if (usersResult.error) throw new Error(usersResult.error.message);
     // Session and access tables are optional on older databases: treat a read
@@ -258,14 +258,13 @@ export const listUserAccess = createServerFn({ method: "GET" })
     const uploadById = new Map(
       (accessResult.data ?? []).map((a) => [a.user_id, a.can_upload_excel === true]),
     );
+    const modulesById = new Map((accessResult.data ?? []).map((a) => [a.user_id, a.modules]));
 
     return usersResult.data.users.map((u) => ({
       id: u.id,
       email: u.email ?? "",
       lastSignInAt: u.last_sign_in_at ?? null,
-      modules: Array.isArray(u.app_metadata?.["modules"])
-        ? (u.app_metadata["modules"] as string[])
-        : null,
+      modules: modulesById.get(u.id) ?? null,
       canUploadExcel: uploadById.get(u.id) === true,
       activeSession: sessions.get(u.id) ?? null,
     }));

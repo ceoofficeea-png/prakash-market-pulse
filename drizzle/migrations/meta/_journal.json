@@ -78,6 +78,13 @@
       "when": 1795564800000,
       "tag": "0010_restrict_role_writes_and_lead_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797671161397,
+      "tag": "0011_selected_security_access_guards",
+      "breakpoints": true
     }
   ]
 }

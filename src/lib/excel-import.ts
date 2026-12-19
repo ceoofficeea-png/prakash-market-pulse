@@ -381,7 +381,6 @@ export function mapWebRows(rows: RawRow[]): Mapped<WebRecord> {
       date,
       country_code: country,
       source: text(read(row, ["source", "medium", "sourcemedium"])) || "organic",
-      channel_group: text(read(row, ["channelgroup", "channel", "defaultchannelgroup"])) || null,
       sessions: Math.round(number(read(row, ["sessions"]))),
       users: Math.round(number(read(row, ["users", "totalusers"]))),
       new_users: Math.round(number(read(row, ["newusers"]))),

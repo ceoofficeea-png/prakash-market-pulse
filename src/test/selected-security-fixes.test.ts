@@ -9,8 +9,16 @@ const moduleScopedReadsMigration = readFileSync(
   "drizzle/migrations/0016_scope_leads_social_reads.sql",
   "utf8",
 );
+const selectedAccessMigration = readFileSync(
+  "drizzle/migrations/0011_selected_security_access_guards.sql",
+  "utf8",
+);
 const teamFunctions = readFileSync("src/lib/team.functions.ts", "utf8");
 const connectorWrites = readFileSync("src/lib/connectors/write.server.ts", "utf8");
+const metaSync = readFileSync("src/lib/meta-sync.server.ts", "utf8");
+const userAdmin = readFileSync("src/lib/user-admin.server.ts", "utf8");
+const adminUsers = readFileSync("src/lib/admin-users.functions.ts", "utf8");
+const excelImport = readFileSync("src/lib/excel-import.server.ts", "utf8");
 
 describe("selected security fixes", () => {
   it("restricts report reads to accounts granted the reports module", () => {
@@ -73,5 +81,52 @@ describe("selected security fixes", () => {
     );
     expect(connectorWrites).not.toContain("campaigns.error.message");
     expect(connectorWrites).not.toContain("countries.error.message");
+  });
+
+  it("persists every module change in the database access table", () => {
+    const setter = userAdmin.match(/export async function setUserModules[\s\S]*?\n}/)?.[0];
+    expect(setter).toContain('.from("user_module_access").upsert(');
+    expect(setter).toContain("modules,");
+    expect(adminUsers).toContain('.from("user_module_access").select("user_id, modules, can_upload_excel")');
+  });
+
+  it("scopes AI insight reads to the AI module grant", () => {
+    const policy = selectedAccessMigration.match(
+      /CREATE POLICY "Team members with a role can read" ON public\.ai_insights[\s\S]*?;/,
+    )?.[0];
+    expect(policy).toContain("has_module_access('ai')");
+    expect(policy).toContain("has_any_role");
+  });
+
+  it("prevents analysts from changing stored lead scores", () => {
+    expect(selectedAccessMigration).toContain("CREATE OR REPLACE FUNCTION public.guard_lead_score_change()");
+    expect(selectedAccessMigration).toContain("NEW.score IS DISTINCT FROM OLD.score");
+    expect(selectedAccessMigration).toContain("ARRAY['admin','manager']::public.app_role[]");
+  });
+
+  it("keeps task owners out of their own approval path", () => {
+    expect(teamFunctions).toContain("taskCompletionApproval(mine?.id === task.member_id, isStaff)");
+    expect(teamFunctions).toContain(
+      "canDecideTaskCompletion(roles, myMember?.id === task.member_id, isTheirManager)",
+    );
+  });
+
+  it("limits session inspection and sign-out to the account owner", () => {
+    expect(selectedAccessMigration).toContain("_user_id IS DISTINCT FROM v_actor");
+    expect(selectedAccessMigration).toContain("AND user_id = v_actor");
+    expect(selectedAccessMigration).toContain("REVOKE UPDATE ON TABLE public.user_active_sessions FROM authenticated");
+    expect(selectedAccessMigration).toContain("pg_advisory_xact_lock");
+  });
+
+  it("keeps connector, import, and Meta database errors generic", () => {
+    const metaContext = metaSync.match(/async function loadContext\(\)[\s\S]*?\n}/)?.[0];
+    const metaState = metaSync.match(
+      /export async function getMetaConnectionStateInternal[\s\S]*?\n}/,
+    )?.[0];
+    expect(connectorWrites).not.toContain("campaigns.error.message");
+    expect(metaContext).not.toContain("campaigns.error.message");
+    expect(metaState).not.toContain("err.message");
+    expect(excelImport).not.toContain("error.message");
+    expect(teamFunctions).not.toContain("drizzle/migrations/");
   });
 });

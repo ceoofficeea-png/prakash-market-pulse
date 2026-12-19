@@ -93,7 +93,7 @@ async function graphGet<T>(
 /* ------------------------------------------------------------- credentials */
 
 export interface MetaCredential {
-  id: number;
+  id: string;
   accessToken: string;
   adAccountId: string;
   pageId: string | null;
@@ -236,7 +236,7 @@ export interface SaveCredentialInput {
  * have and returning their names so the UI can report exactly what is missing.
  * A missing required column is an explicit error, never a silent partial save.
  */
-async function writeCredentialRow(payload: CredentialInsert, id: number | null): Promise<string[]> {
+async function writeCredentialRow(payload: CredentialInsert, id: string | null): Promise<string[]> {
   const write = async (value: Record<string, unknown>) =>
     id === null
       ? await supabaseAdmin.from("api_credentials").insert(value as CredentialInsert)
@@ -1313,8 +1313,9 @@ async function loadContext(): Promise<{
     supabaseAdmin.from("campaigns").select("*").order("start_date", { ascending: false }),
     supabaseAdmin.from("countries").select("*").order("name"),
   ]);
-  if (campaigns.error) throw new Error(`campaigns: ${campaigns.error.message}`);
-  if (countries.error) throw new Error(`countries: ${countries.error.message}`);
+  if (campaigns.error || countries.error) {
+    throw new Error("Meta sync could not be completed. Please try again later.");
+  }
   return { campaigns: campaigns.data ?? [], countries: countries.data ?? [] };
 }
 
@@ -1743,7 +1744,7 @@ export async function getMetaConnectionStateInternal(): Promise<MetaConnectionSt
   let row: CredentialRow | null;
   try {
     row = await readMetaCredential();
-  } catch (err) {
+  } catch {
     return {
       configured: false,
       testStatus: null,
@@ -1755,7 +1756,7 @@ export async function getMetaConnectionStateInternal(): Promise<MetaConnectionSt
       instagramAccountId: "",
       syncFrequency: "Daily",
       missingColumns: [],
-      error: err instanceof Error ? err.message : "Could not read the saved Meta credentials.",
+      error: "Could not read the saved Meta connection. Please try again later.",
     };
   }
 

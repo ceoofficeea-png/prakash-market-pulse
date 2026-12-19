@@ -430,6 +430,35 @@ export const CONNECTORS: Record<ConnectorId, ConnectorDefinition> = {
   },
 };
 
+export type SanitizedConnectorConfig = Partial<Record<FieldKey, string>> & {
+  syncFrequency?: SyncFrequency;
+};
+
+/** Keep only the selected provider's declared settings before they are stored. */
+export function sanitizeConnectorConfig(
+  id: ConnectorId,
+  config: unknown,
+): SanitizedConnectorConfig {
+  if (typeof config !== "object" || config === null || Array.isArray(config)) return {};
+
+  const allowed = new Set(CONNECTORS[id].fields.map((field) => field.key));
+  const clean: SanitizedConnectorConfig = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (key === "syncFrequency") {
+      if (value === "Daily" || value === "Hourly" || value === "Manual") {
+        clean.syncFrequency = value;
+      }
+      continue;
+    }
+    if (!allowed.has(key as FieldKey) || typeof value !== "string" || value.length > 4000) {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (trimmed) clean[key as FieldKey] = trimmed;
+  }
+  return clean;
+}
+
 export function findConnector(provider: string): ConnectorDefinition | undefined {
   const needle = provider.trim().toLowerCase();
   return Object.values(CONNECTORS).find((connector) => connector.provider.toLowerCase() === needle);

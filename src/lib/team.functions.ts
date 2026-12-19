@@ -6,7 +6,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import { TASK_STATUSES } from "@/lib/format";
 import { USERNAME_PATTERN } from "@/lib/login-identifier";
-import { ALL_MODULE_IDS } from "@/lib/permissions";
+import {
+  ALL_MODULE_IDS,
+  canDecideTaskCompletion,
+  canCreateManagedLogin,
+  canDeleteManagedLogin,
+  taskCompletionApproval,
+} from "@/lib/permissions";
 import { callerRoles, createLoginUser, requireRole } from "@/lib/user-admin.server";
 
 type TaskPatch = Database["public"]["Tables"]["team_tasks"]["Update"];
@@ -100,6 +106,11 @@ export const createMemberLogin = createServerFn({ method: "POST" })
       "Only administrators and managers can create sign-ins.",
     );
 
+    const roles = await callerRoles(context.supabase, context.userId);
+    if (!canCreateManagedLogin(roles, data.role)) {
+      throw new Error("Managers can create viewer accounts only. Ask an administrator to assign another role.");
+    }
+
     const created = await createLoginUser({
       username: data.username,
       password: data.password,
@@ -123,6 +134,43 @@ export const deleteMemberLogin = createServerFn({ method: "POST" })
       ["admin", "manager"],
       "Only administrators and managers can delete sign-ins.",
     );
+
+    if (data.userId === context.userId) {
+      throw new Error("You cannot delete your own sign-in.");
+    }
+
+    const roles = await callerRoles(context.supabase, context.userId);
+    if (!roles.includes("admin")) {
+      const { data: managerMember, error: managerError } = await context.supabase
+        .from("team_members")
+        .select("id")
+        .eq("user_id", context.userId)
+        .maybeSingle();
+      const { data: targetMember, error: targetError } = await context.supabase
+        .from("team_members")
+        .select("id, manager_id")
+        .eq("user_id", data.userId)
+        .maybeSingle();
+      if (managerError || targetError) throw new Error("Unable to verify team account access.");
+
+      const admin = await adminClient();
+      const { data: targetRoleRows, error: targetRolesError } = await admin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", data.userId);
+      if (targetRolesError) throw new Error("Unable to verify the target account role.");
+      const targetRoles = (targetRoleRows ?? []).map((row) => row.role);
+
+      if (
+        !canDeleteManagedLogin(
+          roles,
+          !!managerMember && targetMember?.manager_id === managerMember.id,
+          targetRoles,
+        )
+      ) {
+        throw new Error("Managers can remove sign-ins only for their direct reports.");
+      }
+    }
 
     const admin = await adminClient();
     const { error } = await admin.auth.admin.deleteUser(data.userId);
@@ -182,7 +230,8 @@ export const updateMyTask = createServerFn({ method: "POST" })
       updated_by: context.userId,
       updated_at: new Date().toISOString(),
       // Staff close their own tasks; an employee's completion waits for approval.
-      approval_status: data.status === "Done" ? (isStaff ? "approved" : "pending") : "none",
+      approval_status:
+        data.status === "Done" ? taskCompletionApproval(mine?.id === task.member_id, isStaff) : "none",
       ...(data.status === "Done" ? {} : { approval_note: null }),
     };
 
@@ -231,7 +280,6 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => decisionInput.parse(data))
   .handler(async ({ data, context }) => {
     const roles = await callerRoles(context.supabase, context.userId);
-    const isStaff = roles.includes("admin") || roles.includes("manager");
 
     const { data: myMember } = await context.supabase
       .from("team_members")
@@ -246,11 +294,9 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
       .maybeSingle();
     if (taskErr) {
       if (missingColumn(taskErr.message)) {
-        throw new Error(
-          "Approvals are not enabled on this database yet. Run drizzle/migrations/0014_task_approvals.sql.",
-        );
+        throw new Error("Task approvals are unavailable. Please contact an administrator.");
       }
-      throw new Error(taskErr.message);
+      throw new Error("Unable to load the task approval request.");
     }
     if (!task) throw new Error("That task no longer exists.");
 
@@ -262,15 +308,13 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
 
     const isTheirManager =
       !!myMember && owner?.manager_id != null && owner.manager_id === myMember.id;
-    if (!isStaff && !isTheirManager) {
+    if (!canDecideTaskCompletion(roles, myMember?.id === task.member_id, isTheirManager)) {
       throw new Error("Only this person's manager or an administrator can decide this request.");
     }
 
     const pending = (task as { approval_status?: string }).approval_status;
     if (pending === undefined) {
-      throw new Error(
-        "Approvals are not enabled on this database yet. Run drizzle/migrations/0014_task_approvals.sql.",
-      );
+      throw new Error("Task approvals are unavailable. Please contact an administrator.");
     }
     if (pending !== "pending") throw new Error("This request has already been decided.");
 
