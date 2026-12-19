@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Pencil, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { LogOut, Pencil, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -37,6 +37,7 @@ import {
 import {
   deleteTeamUser,
   setTeamUserActive,
+  terminateUserSession,
   updateTeamUserProfile,
 } from "@/lib/admin-users.functions";
 
@@ -118,7 +119,13 @@ export function EditUserDetailsDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-8" aria-label={`Edit ${name}`} title="Edit details">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          aria-label={`Edit ${name}`}
+          title="Edit details"
+        >
           <Pencil className="size-4" />
         </Button>
       </DialogTrigger>
@@ -139,9 +146,7 @@ export function EditUserDetailsDialog({
               value={form.employeeId}
               onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
             />
-            <p className="text-xs text-muted-foreground">
-              Optional, but must be unique when set.
-            </p>
+            <p className="text-xs text-muted-foreground">Optional, but must be unique when set.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -237,7 +242,11 @@ export function AccountStatusAction({
           aria-label={active ? `Deactivate ${name}` : `Reactivate ${name}`}
           title={active ? "Deactivate sign-in" : "Reactivate sign-in"}
         >
-          {active ? <ShieldOff className="size-4" /> : <ShieldCheck className="size-4 text-success" />}
+          {active ? (
+            <ShieldOff className="size-4" />
+          ) : (
+            <ShieldCheck className="size-4 text-success" />
+          )}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
@@ -261,6 +270,64 @@ export function AccountStatusAction({
             }}
           >
             {busy ? "Saving…" : active ? "Deactivate" : "Reactivate"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Row action: end a user's active session (their next heartbeat signs them out). */
+export function EndSessionAction({ userId, name }: { userId: string; name: string }) {
+  const terminate = useServerFn(terminateUserSession);
+  const refresh = useRefresh();
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    try {
+      await terminate({ data: { userId } });
+      toast.success(`Active session ended for ${name}`);
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not end the session");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-warning hover:text-warning"
+          disabled={busy}
+          aria-label={`End session for ${name}`}
+          title="End Session"
+        >
+          <LogOut className="size-4" />
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>End the active session for {name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Their open browser is signed out within a minute, and the account can be signed in from
+            a new browser at once. Unsaved work in that tab is lost.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy}
+            onClick={(e) => {
+              e.preventDefault();
+              void run();
+            }}
+          >
+            {busy ? "Ending…" : "Terminate Active Session"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

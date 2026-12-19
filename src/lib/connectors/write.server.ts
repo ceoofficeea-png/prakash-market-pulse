@@ -31,9 +31,8 @@ export async function loadContext(): Promise<{
     supabaseAdmin.from("campaigns").select("*").order("start_date", { ascending: false }),
     supabaseAdmin.from("countries").select("*").order("name"),
   ]);
-  if (campaigns.error || countries.error) {
-    throw new Error("Connector setup could not be completed. Please try again later.");
-  }
+  if (campaigns.error) throw new Error(`campaigns: ${campaigns.error.message}`);
+  if (countries.error) throw new Error(`countries: ${countries.error.message}`);
   return { campaigns: campaigns.data ?? [], countries: countries.data ?? [] };
 }
 
@@ -179,12 +178,12 @@ export async function replaceAccountDaily(
     .eq("account_id", accountId)
     .gte("date", from)
     .lte("date", to);
-  if (deleteError) throw new Error("Could not save account activity data.");
+  if (deleteError) throw new Error(`social_account_daily: ${deleteError.message}`);
 
   const { error } = await supabaseAdmin
     .from("social_account_daily")
     .insert(rows.map((row) => ({ account_id: accountId, ...row })));
-  if (error) throw new Error("Could not save account activity data.");
+  if (error) throw new Error(`social_account_daily: ${error.message}`);
   return rows.length;
 }
 

@@ -78,48 +78,6 @@
       "when": 1795564800000,
       "tag": "0010_restrict_role_writes_and_lead_reads",
       "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1796097728413,
-      "tag": "0011_security_access_scoping",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1796099640259,
-      "tag": "0012_lock_role_checks_and_account_status",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1796354003907,
-      "tag": "0013_active_account_task_access",
-      "breakpoints": true
-    },
-    {
-      "idx": 14,
-      "version": "7",
-      "when": 1796384542319,
-      "tag": "0014_immediate_module_access_revocation",
-      "breakpoints": true
-    },
-    {
-      "idx": 15,
-      "version": "7",
-      "when": 1796387620261,
-      "tag": "0015_reports_access_and_signup_role_safety",
-      "breakpoints": true
-    },
-    {
-      "idx": 16,
-      "version": "7",
-      "when": 1797392792539,
-      "tag": "0016_scope_leads_social_reads",
-      "breakpoints": true
     }
   ]
 }

@@ -44,6 +44,7 @@ const roleInput = z.object({
 const modulesInput = z.object({
   userId: z.string().uuid(),
   modules: z.array(moduleEnum).min(1).max(ALL_MODULE_IDS.length),
+  canUploadExcel: z.boolean().optional(),
 });
 
 const passwordInput = z.object({
@@ -116,8 +117,31 @@ export const updateTeamUserModules = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can change module access.",
     );
-    await setUserModules(data.userId, data.modules);
-    return { userId: data.userId, modules: data.modules };
+    await setUserModules(data.userId, data.modules, data.canUploadExcel);
+    return {
+      userId: data.userId,
+      modules: data.modules,
+      canUploadExcel: data.canUploadExcel,
+    };
+  });
+
+/** Admin-only: end a user's active session at once (next heartbeat signs them out). */
+export const terminateUserSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => userInput.parse(data))
+  .handler(async ({ data, context }) => {
+    await requireRole(
+      context.supabase,
+      context.userId,
+      ["admin"],
+      "Only administrators can end sessions.",
+    );
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.rpc("admin_terminate_user_session", {
+      _target_user_id: data.userId,
+    });
+    if (error) throw new Error(error.message);
+    return { userId: data.userId };
   });
 
 /**
@@ -198,8 +222,8 @@ export const deleteTeamUser = createServerFn({ method: "POST" })
 
 /**
  * Admin-only: every account with its saved module access.
- * Module access lives in the protected database table, so the admin screen
- * reads it server-side without relying on possibly stale session claims.
+ * Module access lives in auth app metadata, which the browser cannot read for
+ * other people, so the admin screen gets it from the server.
  */
 export const listUserAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -212,20 +236,37 @@ export const listUserAccess = createServerFn({ method: "GET" })
     );
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ perPage: 1000 });
-    if (error) throw new Error(error.message);
-    const { data: accessRows, error: accessError } = await supabaseAdmin
-      .from("user_module_access")
-      .select("user_id, modules");
-    if (accessError) throw new Error("Unable to load saved module access.");
-    const modulesByUser = new Map<string, string[]>(
-      (accessRows ?? []).map((row): [string, string[]] => [row.user_id, row.modules]),
+    const since = new Date(Date.now() - 5 * 60_000).toISOString();
+    const [usersResult, sessionsResult, accessResult] = await Promise.all([
+      supabaseAdmin.auth.admin.listUsers({ perPage: 1000 }),
+      supabaseAdmin
+        .from("user_active_sessions")
+        .select("user_id, user_agent, last_active_at")
+        .eq("is_active", true)
+        .gte("last_active_at", since),
+      supabaseAdmin.from("user_module_access").select("user_id, can_upload_excel"),
+    ]);
+    if (usersResult.error) throw new Error(usersResult.error.message);
+    // Session and access tables are optional on older databases: treat a read
+    // error as "no active session / no upload right" instead of failing the list.
+    const sessions = new Map(
+      (sessionsResult.data ?? []).map((s) => [
+        s.user_id,
+        { userAgent: s.user_agent, lastActiveAt: s.last_active_at },
+      ]),
+    );
+    const uploadById = new Map(
+      (accessResult.data ?? []).map((a) => [a.user_id, a.can_upload_excel === true]),
     );
 
-    return data.users.map((u) => ({
+    return usersResult.data.users.map((u) => ({
       id: u.id,
       email: u.email ?? "",
       lastSignInAt: u.last_sign_in_at ?? null,
-      modules: modulesByUser.get(u.id) ?? null,
+      modules: Array.isArray(u.app_metadata?.["modules"])
+        ? (u.app_metadata["modules"] as string[])
+        : null,
+      canUploadExcel: uploadById.get(u.id) === true,
+      activeSession: sessions.get(u.id) ?? null,
     }));
   });

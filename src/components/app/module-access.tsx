@@ -23,9 +23,14 @@ import { GRANTABLE_MODULES, GRANTABLE_MODULE_IDS, type ModuleId } from "@/lib/pe
 export function ModulePicker({
   value,
   onChange,
+  canUploadExcel,
+  onCanUploadExcelChange,
 }: {
   value: ModuleId[];
   onChange: (next: ModuleId[]) => void;
+  /** Ticketed Excel upload right; the toggle shows only when a change handler is given. */
+  canUploadExcel?: boolean | undefined;
+  onCanUploadExcelChange?: ((next: boolean) => void) | undefined;
 }) {
   const all = GRANTABLE_MODULES.map((m) => m.id);
   const selected = all.filter((id) => value.includes(id));
@@ -39,10 +44,22 @@ export function ModulePicker({
           {selected.length} of {all.length} selected
         </span>
         <div className="flex gap-1">
-          <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onChange(all)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => onChange(all)}
+          >
             Select all
           </Button>
-          <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onChange([])}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => onChange([])}
+          >
             Clear
           </Button>
         </div>
@@ -63,6 +80,28 @@ export function ModulePicker({
           </label>
         ))}
       </div>
+      {onCanUploadExcelChange && (
+        <label
+          htmlFor="module-upload-excel"
+          className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-primary/40 bg-primary/5 px-2.5 py-2 text-xs"
+        >
+          <Checkbox
+            id="module-upload-excel"
+            checked={canUploadExcel === true}
+            onCheckedChange={(checked) => onCanUploadExcelChange(checked === true)}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="block font-medium text-foreground">
+              Allow Excel / Data File Upload Access
+            </span>
+            <span className="mt-0.5 block text-muted-foreground">
+              Permits this user to upload master marketing spreadsheets in the Administration
+              section.
+            </span>
+          </span>
+        </label>
+      )}
     </div>
   );
 }
@@ -72,23 +111,31 @@ export function ModuleAccessDialog({
   userId,
   name,
   modules,
+  canUploadExcel,
 }: {
   userId: string;
   name: string;
   modules: string[] | null;
+  canUploadExcel: boolean;
 }) {
   const qc = useQueryClient();
   const save = useServerFn(updateTeamUserModules);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState<ModuleId[]>(modules ? (modules as ModuleId[]) : GRANTABLE_MODULE_IDS);
+  const [selected, setSelected] = useState<ModuleId[]>(
+    modules ? (modules as ModuleId[]) : GRANTABLE_MODULE_IDS,
+  );
+  const [uploadExcel, setUploadExcel] = useState(canUploadExcel);
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setSelected(modules ? (modules as ModuleId[]) : GRANTABLE_MODULE_IDS);
+        if (next) {
+          setSelected(modules ? (modules as ModuleId[]) : GRANTABLE_MODULE_IDS);
+          setUploadExcel(canUploadExcel);
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -103,7 +150,12 @@ export function ModuleAccessDialog({
             Choose the screens {name} can open. Their role still decides what they can do there.
           </DialogDescription>
         </DialogHeader>
-        <ModulePicker value={selected} onChange={setSelected} />
+        <ModulePicker
+          value={selected}
+          onChange={setSelected}
+          canUploadExcel={uploadExcel}
+          onCanUploadExcelChange={setUploadExcel}
+        />
         <DialogFooter>
           <Button
             type="button"
@@ -111,7 +163,7 @@ export function ModuleAccessDialog({
             onClick={async () => {
               setBusy(true);
               try {
-                await save({ data: { userId, modules: selected } });
+                await save({ data: { userId, modules: selected, canUploadExcel: uploadExcel } });
                 toast.success("Module access updated");
                 qc.invalidateQueries({ queryKey: ["admin-users"] });
                 setOpen(false);

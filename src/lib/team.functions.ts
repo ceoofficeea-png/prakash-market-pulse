@@ -7,12 +7,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { TASK_STATUSES } from "@/lib/format";
 import { USERNAME_PATTERN } from "@/lib/login-identifier";
 import { ALL_MODULE_IDS } from "@/lib/permissions";
-import {
-  callerRoles,
-  createLoginUser,
-  requireActiveAccount,
-  requireRole,
-} from "@/lib/user-admin.server";
+import { callerRoles, createLoginUser, requireRole } from "@/lib/user-admin.server";
 
 type TaskPatch = Database["public"]["Tables"]["team_tasks"]["Update"];
 type SessionClient = SupabaseClient<Database>;
@@ -99,11 +94,11 @@ export const createMemberLogin = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => memberLoginInput.parse(data))
   .handler(async ({ data, context }) => {
     await requireRole(
-		context.supabase,
-		context.userId,
-		["admin"],
-		"Only administrators can create sign-ins and assign roles.",
-	);
+      context.supabase,
+      context.userId,
+      ["admin", "manager"],
+      "Only administrators and managers can create sign-ins.",
+    );
 
     const created = await createLoginUser({
       username: data.username,
@@ -122,12 +117,12 @@ export const deleteMemberLogin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => loginRemovalInput.parse(data))
   .handler(async ({ data, context }) => {
-	await requireRole(
-		context.supabase,
-		context.userId,
-		["admin"],
-		"Only administrators can delete sign-in accounts.",
-	);
+    await requireRole(
+      context.supabase,
+      context.userId,
+      ["admin", "manager"],
+      "Only administrators and managers can delete sign-ins.",
+    );
 
     const admin = await adminClient();
     const { error } = await admin.auth.admin.deleteUser(data.userId);
@@ -151,7 +146,6 @@ export const updateMyTask = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => progressInput.parse(data))
   .handler(async ({ data, context }) => {
-    await requireActiveAccount(context.supabase, context.userId);
     const roles = await callerRoles(context.supabase, context.userId);
     const isStaff = roles.includes("admin") || roles.includes("manager");
 
@@ -236,7 +230,6 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => decisionInput.parse(data))
   .handler(async ({ data, context }) => {
-    await requireActiveAccount(context.supabase, context.userId);
     const roles = await callerRoles(context.supabase, context.userId);
     const isStaff = roles.includes("admin") || roles.includes("manager");
 
@@ -254,7 +247,7 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
     if (taskErr) {
       if (missingColumn(taskErr.message)) {
         throw new Error(
-          "Task approvals are unavailable. Please contact an administrator.",
+          "Approvals are not enabled on this database yet. Run drizzle/migrations/0014_task_approvals.sql.",
         );
       }
       throw new Error(taskErr.message);
@@ -276,7 +269,7 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
     const pending = (task as { approval_status?: string }).approval_status;
     if (pending === undefined) {
       throw new Error(
-        "Task approvals are unavailable. Please contact an administrator.",
+        "Approvals are not enabled on this database yet. Run drizzle/migrations/0014_task_approvals.sql.",
       );
     }
     if (pending !== "pending") throw new Error("This request has already been decided.");

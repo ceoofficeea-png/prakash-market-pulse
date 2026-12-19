@@ -39,9 +39,14 @@ export function useCurrentUser() {
       const { data: auth } = await supabase.auth.getUser();
       const user = auth.user;
       if (!user) return null;
-      const [profile, roles] = await Promise.all([
+      const [profile, roles, access] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", user.id),
+        supabase
+          .from("user_module_access")
+          .select("can_upload_excel")
+          .eq("user_id", user.id)
+          .maybeSingle(),
       ]);
       const roleList = (roles.data ?? []).map((r) => r.role as AppRole);
       const modules = Array.isArray(user.app_metadata?.["modules"])
@@ -55,6 +60,8 @@ export function useCurrentUser() {
         role: primaryRole(roleList),
         /** null = no restriction saved, so every module stays visible. */
         modules,
+        /** Ticketed Excel upload right from `user_module_access`. */
+        canUploadExcel: access.data?.can_upload_excel === true,
       };
     },
   });
@@ -62,13 +69,32 @@ export function useCurrentUser() {
 
 /* ---------- Reference data ---------- */
 export const useCountries = () =>
-  useQuery({ queryKey: ["countries"], ...REF, queryFn: async () => unwrap(await supabase.from("countries").select("*").order("name")) });
+  useQuery({
+    queryKey: ["countries"],
+    ...REF,
+    queryFn: async () => unwrap(await supabase.from("countries").select("*").order("name")),
+  });
 export const useProducts = () =>
-  useQuery({ queryKey: ["products"], ...REF, queryFn: async () => unwrap(await supabase.from("products").select("*").order("name")) });
+  useQuery({
+    queryKey: ["products"],
+    ...REF,
+    queryFn: async () => unwrap(await supabase.from("products").select("*").order("name")),
+  });
 export const useTeam = () =>
-  useQuery({ queryKey: ["team_members"], ...REF, queryFn: async () => unwrap(await supabase.from("team_members").select("*").order("id")) });
+  useQuery({
+    queryKey: ["team_members"],
+    ...REF,
+    queryFn: async () => unwrap(await supabase.from("team_members").select("*").order("id")),
+  });
 export const useCampaigns = () =>
-  useQuery({ queryKey: ["campaigns"], ...REF, queryFn: async () => unwrap(await supabase.from("campaigns").select("*").order("start_date", { ascending: false })) });
+  useQuery({
+    queryKey: ["campaigns"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("campaigns").select("*").order("start_date", { ascending: false }),
+      ),
+  });
 
 export function useLookups() {
   const countries = useCountries();
@@ -102,11 +128,13 @@ interface MetricsOpts {
   ignoreFilters?: boolean | undefined;
 }
 
-const arr = <T,>(a?: T[]) => (a && a.length ? a : undefined);
+const arr = <T>(a?: T[]) => (a && a.length ? a : undefined);
 
 /** Drop undefined keys so optional RPC args are simply omitted. */
 function clean<T extends object>(o: T) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> };
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]: Exclude<T[K], undefined>;
+  };
 }
 
 export function useMetrics(dim: string, opts: MetricsOpts = {}) {
@@ -126,7 +154,15 @@ export function useMetrics(dim: string, opts: MetricsOpts = {}) {
   });
 }
 
-export function useWeb(dim: string, opts: { from?: string | undefined; to?: string | undefined; countries?: string[] | undefined; sources?: string[] | undefined } = {}) {
+export function useWeb(
+  dim: string,
+  opts: {
+    from?: string | undefined;
+    to?: string | undefined;
+    countries?: string[] | undefined;
+    sources?: string[] | undefined;
+  } = {},
+) {
   const f = useFilters();
   const params = clean({
     p_dim: dim,
@@ -142,7 +178,15 @@ export function useWeb(dim: string, opts: { from?: string | undefined; to?: stri
   });
 }
 
-export function useSocial(dim: string, opts: { from?: string | undefined; to?: string | undefined; platforms?: string[] | undefined; countries?: string[] | undefined } = {}) {
+export function useSocial(
+  dim: string,
+  opts: {
+    from?: string | undefined;
+    to?: string | undefined;
+    platforms?: string[] | undefined;
+    countries?: string[] | undefined;
+  } = {},
+) {
   const f = useFilters();
   const params = clean({
     p_dim: dim,
@@ -157,6 +201,131 @@ export function useSocial(dim: string, opts: { from?: string | undefined; to?: s
     queryFn: async () => unwrap(await supabase.rpc("social_breakdown", params)) as SocialRow[],
   });
 }
+
+/* ---------- SEO intelligence ---------- */
+export type SeoLocationRow = Row<"seo_locations">;
+export type SeoRankingRow =
+  Database["public"]["Functions"]["seo_keyword_rankings"]["Returns"][number];
+export type SeoHistoryRow =
+  Database["public"]["Functions"]["seo_keyword_history_trend"]["Returns"][number];
+export type SeoSearchRow = Database["public"]["Functions"]["seo_search_summary"]["Returns"][number];
+export type SeoBacklinkRow =
+  Database["public"]["Functions"]["seo_backlink_summary"]["Returns"][number];
+export type SeoAuditRow = Database["public"]["Functions"]["seo_audit_latest"]["Returns"][number];
+
+/** Saved country, state and city rows. A rank always points at one of these. */
+export const useSeoLocations = () =>
+  useQuery({
+    queryKey: ["seo_locations"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("seo_locations")
+          .select("*")
+          .order("country_code")
+          .order("state_name")
+          .order("city_name"),
+      ),
+  });
+
+interface SeoOpts {
+  from?: string | undefined;
+  to?: string | undefined;
+  countries?: string[] | undefined;
+  locationId?: number | undefined;
+  engine?: string | undefined;
+  device?: string | undefined;
+  language?: string | undefined;
+  source?: string | undefined;
+  search?: string | undefined;
+}
+
+/** Latest stored snapshot per keyword and place, inside the global date range. */
+export function useSeoRankings(opts: SeoOpts = {}) {
+  const f = useFilters();
+  const params = clean({
+    p_from: opts.from ?? f.from,
+    p_to: opts.to ?? f.to,
+    p_countries: arr(opts.countries ?? f.countries),
+    p_location_id: opts.locationId,
+    p_engine: opts.engine,
+    p_device: opts.device,
+    p_language: opts.language,
+    p_search: opts.search,
+    p_source: opts.source,
+  });
+  return useQuery({
+    queryKey: ["seo_rankings", params],
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(await supabase.rpc("seo_keyword_rankings", params)) as SeoRankingRow[],
+  });
+}
+
+/** One keyword over time. Disabled until a keyword is picked. */
+export function useSeoKeywordHistory(keywordId: number | null, opts: SeoOpts = {}) {
+  const f = useFilters();
+  const params = clean({
+    p_keyword_id: keywordId ?? 0,
+    p_from: opts.from ?? f.from,
+    p_to: opts.to ?? f.to,
+    p_location_id: opts.locationId,
+    p_engine: opts.engine,
+    p_device: opts.device,
+    p_language: opts.language,
+  });
+  return useQuery({
+    queryKey: ["seo_keyword_history", params],
+    enabled: keywordId != null,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(await supabase.rpc("seo_keyword_history_trend", params)) as SeoHistoryRow[],
+  });
+}
+
+/** Daily search totals by one dimension; the average position is impression-weighted. */
+export function useSeoSearch(dim: string, opts: SeoOpts = {}) {
+  const f = useFilters();
+  const params = clean({
+    p_dim: dim,
+    p_from: opts.from ?? f.from,
+    p_to: opts.to ?? f.to,
+    p_countries: arr(opts.countries ?? f.countries),
+    p_location_id: opts.locationId,
+    p_engine: opts.engine,
+    p_device: opts.device,
+  });
+  return useQuery({
+    queryKey: ["seo_search", params],
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await supabase.rpc("seo_search_summary", params)) as SeoSearchRow[],
+  });
+}
+
+/** Newest backlink summary in the range, with the totals of the day before it. */
+export function useSeoBacklinks(opts: Pick<SeoOpts, "from" | "to" | "source"> = {}) {
+  const f = useFilters();
+  const params = clean({
+    p_from: opts.from ?? f.from,
+    p_to: opts.to ?? f.to,
+    p_source: opts.source,
+  });
+  return useQuery({
+    queryKey: ["seo_backlinks", params],
+    queryFn: async () =>
+      (unwrap(await supabase.rpc("seo_backlink_summary", params)) as SeoBacklinkRow[])[0] ?? null,
+  });
+}
+
+/** The newest finished technical crawl, or null when none has run. */
+export const useSeoAudit = () =>
+  useQuery({
+    queryKey: ["seo_audit_latest"],
+    staleTime: 60_000,
+    queryFn: async () =>
+      (unwrap(await supabase.rpc("seo_audit_latest")) as SeoAuditRow[])[0] ?? null,
+  });
 
 export function totals(rows: MetricsRow[] | undefined) {
   const t = { impressions: 0, clicks: 0, spend: 0, conversions: 0, leads: 0, revenue: 0 };
@@ -187,7 +356,8 @@ export const useLeads = () => {
   return useQuery({
     queryKey: ["leads"],
     enabled: canReadLeads,
-    queryFn: async () => unwrap(await supabase.from("leads").select("*").order("created_at", { ascending: false })),
+    queryFn: async () =>
+      unwrap(await supabase.from("leads").select("*").order("created_at", { ascending: false })),
   });
 };
 export const useLead = (id: number) => {
@@ -207,38 +377,120 @@ export const useLeadActivities = (leadId: number) => {
   return useQuery({
     queryKey: ["lead_activities", leadId],
     enabled: canReadLeads,
-    queryFn: async () => unwrap(await supabase.from("lead_activities").select("*").eq("lead_id", leadId).order("occurred_at", { ascending: false })),
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("lead_activities")
+          .select("*")
+          .eq("lead_id", leadId)
+          .order("occurred_at", { ascending: false }),
+      ),
   });
 };
 
 export const useContent = () =>
-  useQuery({ queryKey: ["content_items"], queryFn: async () => unwrap(await supabase.from("content_items").select("*").order("created_at", { ascending: false })) });
+  useQuery({
+    queryKey: ["content_items"],
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("content_items").select("*").order("created_at", { ascending: false }),
+      ),
+  });
 
 export const useSocialPosts = () =>
-  useQuery({ queryKey: ["social_posts"], queryFn: async () => unwrap(await supabase.from("social_posts").select("*").order("published_at", { ascending: false })) });
+  useQuery({
+    queryKey: ["social_posts"],
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("social_posts").select("*").order("published_at", { ascending: false }),
+      ),
+  });
 export const useSocialAccounts = () =>
-  useQuery({ queryKey: ["social_accounts"], ...REF, queryFn: async () => unwrap(await supabase.from("social_accounts").select("*").order("followers", { ascending: false })) });
+  useQuery({
+    queryKey: ["social_accounts"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("social_accounts").select("*").order("followers", { ascending: false }),
+      ),
+  });
 
 export const useWebPages = () =>
-  useQuery({ queryKey: ["web_pages"], ...REF, queryFn: async () => unwrap(await supabase.from("web_pages").select("*").order("pageviews", { ascending: false })) });
+  useQuery({
+    queryKey: ["web_pages"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(await supabase.from("web_pages").select("*").order("pageviews", { ascending: false })),
+  });
 export const useKeywords = () =>
-  useQuery({ queryKey: ["seo_keywords"], ...REF, queryFn: async () => unwrap(await supabase.from("seo_keywords").select("*").order("search_volume", { ascending: false })) });
+  useQuery({
+    queryKey: ["seo_keywords"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("seo_keywords")
+          .select("*")
+          .order("search_volume", { ascending: false }),
+      ),
+  });
 
 export const useCompetitors = () =>
-  useQuery({ queryKey: ["competitors"], ...REF, queryFn: async () => unwrap(await supabase.from("competitors").select("*").order("market_share", { ascending: false })) });
+  useQuery({
+    queryKey: ["competitors"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("competitors").select("*").order("market_share", { ascending: false }),
+      ),
+  });
 export const useCompetitorMonthly = () =>
-  useQuery({ queryKey: ["competitor_monthly"], ...REF, queryFn: async () => unwrap(await supabase.from("competitor_monthly").select("*").order("month")) });
+  useQuery({
+    queryKey: ["competitor_monthly"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(await supabase.from("competitor_monthly").select("*").order("month")),
+  });
 export const useCompetitorActivities = () =>
-  useQuery({ queryKey: ["competitor_activities"], queryFn: async () => unwrap(await supabase.from("competitor_activities").select("*").order("date", { ascending: false })) });
+  useQuery({
+    queryKey: ["competitor_activities"],
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("competitor_activities")
+          .select("*")
+          .order("date", { ascending: false }),
+      ),
+  });
 
 export const useTasks = () =>
-  useQuery({ queryKey: ["team_tasks"], queryFn: async () => unwrap(await supabase.from("team_tasks").select("*").order("due_date", { ascending: false })) });
+  useQuery({
+    queryKey: ["team_tasks"],
+    queryFn: async () =>
+      unwrap(await supabase.from("team_tasks").select("*").order("due_date", { ascending: false })),
+  });
 export const useKpis = () =>
-  useQuery({ queryKey: ["team_monthly_kpis"], queryFn: async () => unwrap(await supabase.from("team_monthly_kpis").select("*").order("month")) });
+  useQuery({
+    queryKey: ["team_monthly_kpis"],
+    queryFn: async () =>
+      unwrap(await supabase.from("team_monthly_kpis").select("*").order("month")),
+  });
 
 export const useInsights = () =>
-  useQuery({ queryKey: ["ai_insights"], queryFn: async () => unwrap(await supabase.from("ai_insights").select("*").order("created_at", { ascending: false })) });
+  useQuery({
+    queryKey: ["ai_insights"],
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("ai_insights").select("*").order("created_at", { ascending: false }),
+      ),
+  });
 export const useReports = () =>
-  useQuery({ queryKey: ["reports"], queryFn: async () => unwrap(await supabase.from("reports").select("*").order("id")) });
+  useQuery({
+    queryKey: ["reports"],
+    queryFn: async () => unwrap(await supabase.from("reports").select("*").order("id")),
+  });
 export const useConnections = () =>
-  useQuery({ queryKey: ["api_connections"], queryFn: async () => unwrap(await supabase.from("api_connections").select("*").order("id")) });
+  useQuery({
+    queryKey: ["api_connections"],
+    queryFn: async () => unwrap(await supabase.from("api_connections").select("*").order("id")),
+  });

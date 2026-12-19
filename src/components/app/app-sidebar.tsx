@@ -87,6 +87,9 @@ export function AppSidebar() {
   const path = useRouterState({ select: (r) => r.location.pathname });
   const me = useCurrentUser();
   const isAdmin = can(me.data?.roles ?? [], "admin.access");
+  // A user with the ticketed Excel upload right opens Administration for the
+  // Data Import tab only; the page itself hides the other tabs for them.
+  const canAdmin = isAdmin || me.data?.canUploadExcel === true;
   const visible = allowedModules(me.data?.modules ?? null, me.data?.role ?? "viewer");
 
   // A group with nothing this person may open is dropped completely, label and all.
@@ -94,7 +97,7 @@ export function AppSidebar() {
     label: group.label,
     items: group.items.filter(
       (item) =>
-        (!item.adminOnly || isAdmin) &&
+        (!item.adminOnly || canAdmin) &&
         (item.always === true || (item.module ? visible.includes(item.module) : true)),
     ),
   })).filter((group) => group.items.length > 0);

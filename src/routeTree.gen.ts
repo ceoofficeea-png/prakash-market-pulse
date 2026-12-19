@@ -34,6 +34,14 @@ import { Route as AuthenticatedSocialIndexRouteImport } from './routes/_authenti
 import { Route as AuthenticatedSocialPostIdRouteImport } from './routes/_authenticated/social.$postId'
 import { Route as AuthenticatedTeamIndexRouteImport } from './routes/_authenticated/team.index'
 import { Route as AuthenticatedTeamIdRouteImport } from './routes/_authenticated/team.$id'
+import { Route as AuthenticatedWebIndexRouteImport } from './routes/_authenticated/web.index'
+import { Route as AuthenticatedWebAuditRouteImport } from './routes/_authenticated/web.audit'
+import { Route as AuthenticatedWebBacklinksRouteImport } from './routes/_authenticated/web.backlinks'
+import { Route as AuthenticatedWebKeywordsRouteImport } from './routes/_authenticated/web.keywords'
+import { Route as AuthenticatedWebLocationsRouteImport } from './routes/_authenticated/web.locations'
+import { Route as AuthenticatedWebOpportunitiesRouteImport } from './routes/_authenticated/web.opportunities'
+import { Route as AuthenticatedWebOrganicRouteImport } from './routes/_authenticated/web.organic'
+import { Route as AuthenticatedWebReportsRouteImport } from './routes/_authenticated/web.reports'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -168,6 +176,50 @@ const AuthenticatedTeamIdRoute = AuthenticatedTeamIdRouteImport.update({
   path: '/team/$id',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedWebIndexRoute = AuthenticatedWebIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedWebRoute,
+} as any)
+const AuthenticatedWebAuditRoute = AuthenticatedWebAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AuthenticatedWebRoute,
+} as any)
+const AuthenticatedWebBacklinksRoute =
+  AuthenticatedWebBacklinksRouteImport.update({
+    id: '/backlinks',
+    path: '/backlinks',
+    getParentRoute: () => AuthenticatedWebRoute,
+  } as any)
+const AuthenticatedWebKeywordsRoute =
+  AuthenticatedWebKeywordsRouteImport.update({
+    id: '/keywords',
+    path: '/keywords',
+    getParentRoute: () => AuthenticatedWebRoute,
+  } as any)
+const AuthenticatedWebLocationsRoute =
+  AuthenticatedWebLocationsRouteImport.update({
+    id: '/locations',
+    path: '/locations',
+    getParentRoute: () => AuthenticatedWebRoute,
+  } as any)
+const AuthenticatedWebOpportunitiesRoute =
+  AuthenticatedWebOpportunitiesRouteImport.update({
+    id: '/opportunities',
+    path: '/opportunities',
+    getParentRoute: () => AuthenticatedWebRoute,
+  } as any)
+const AuthenticatedWebOrganicRoute = AuthenticatedWebOrganicRouteImport.update({
+  id: '/organic',
+  path: '/organic',
+  getParentRoute: () => AuthenticatedWebRoute,
+} as any)
+const AuthenticatedWebReportsRoute = AuthenticatedWebReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AuthenticatedWebRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -179,7 +231,7 @@ export interface FileRoutesByFullPath {
   '/me': typeof AuthenticatedMeRoute
   '/overview': typeof AuthenticatedOverviewRoute
   '/reports': typeof AuthenticatedReportsRoute
-  '/web': typeof AuthenticatedWebRoute
+  '/web': typeof AuthenticatedWebRouteWithChildren
   '/campaigns/$id': typeof AuthenticatedCampaignsIdRoute
   '/competitors/$id': typeof AuthenticatedCompetitorsIdRoute
   '/content/$id': typeof AuthenticatedContentIdRoute
@@ -187,6 +239,13 @@ export interface FileRoutesByFullPath {
   '/markets/$code': typeof AuthenticatedMarketsCodeRoute
   '/social/$postId': typeof AuthenticatedSocialPostIdRoute
   '/team/$id': typeof AuthenticatedTeamIdRoute
+  '/web/audit': typeof AuthenticatedWebAuditRoute
+  '/web/backlinks': typeof AuthenticatedWebBacklinksRoute
+  '/web/keywords': typeof AuthenticatedWebKeywordsRoute
+  '/web/locations': typeof AuthenticatedWebLocationsRoute
+  '/web/opportunities': typeof AuthenticatedWebOpportunitiesRoute
+  '/web/organic': typeof AuthenticatedWebOrganicRoute
+  '/web/reports': typeof AuthenticatedWebReportsRoute
   '/campaigns/': typeof AuthenticatedCampaignsIndexRoute
   '/competitors/': typeof AuthenticatedCompetitorsIndexRoute
   '/content/': typeof AuthenticatedContentIndexRoute
@@ -194,6 +253,7 @@ export interface FileRoutesByFullPath {
   '/markets/': typeof AuthenticatedMarketsIndexRoute
   '/social/': typeof AuthenticatedSocialIndexRoute
   '/team/': typeof AuthenticatedTeamIndexRoute
+  '/web/': typeof AuthenticatedWebIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -205,7 +265,6 @@ export interface FileRoutesByTo {
   '/me': typeof AuthenticatedMeRoute
   '/overview': typeof AuthenticatedOverviewRoute
   '/reports': typeof AuthenticatedReportsRoute
-  '/web': typeof AuthenticatedWebRoute
   '/campaigns/$id': typeof AuthenticatedCampaignsIdRoute
   '/competitors/$id': typeof AuthenticatedCompetitorsIdRoute
   '/content/$id': typeof AuthenticatedContentIdRoute
@@ -213,6 +272,13 @@ export interface FileRoutesByTo {
   '/markets/$code': typeof AuthenticatedMarketsCodeRoute
   '/social/$postId': typeof AuthenticatedSocialPostIdRoute
   '/team/$id': typeof AuthenticatedTeamIdRoute
+  '/web/audit': typeof AuthenticatedWebAuditRoute
+  '/web/backlinks': typeof AuthenticatedWebBacklinksRoute
+  '/web/keywords': typeof AuthenticatedWebKeywordsRoute
+  '/web/locations': typeof AuthenticatedWebLocationsRoute
+  '/web/opportunities': typeof AuthenticatedWebOpportunitiesRoute
+  '/web/organic': typeof AuthenticatedWebOrganicRoute
+  '/web/reports': typeof AuthenticatedWebReportsRoute
   '/campaigns': typeof AuthenticatedCampaignsIndexRoute
   '/competitors': typeof AuthenticatedCompetitorsIndexRoute
   '/content': typeof AuthenticatedContentIndexRoute
@@ -220,6 +286,7 @@ export interface FileRoutesByTo {
   '/markets': typeof AuthenticatedMarketsIndexRoute
   '/social': typeof AuthenticatedSocialIndexRoute
   '/team': typeof AuthenticatedTeamIndexRoute
+  '/web': typeof AuthenticatedWebIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -233,7 +300,7 @@ export interface FileRoutesById {
   '/_authenticated/me': typeof AuthenticatedMeRoute
   '/_authenticated/overview': typeof AuthenticatedOverviewRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
-  '/_authenticated/web': typeof AuthenticatedWebRoute
+  '/_authenticated/web': typeof AuthenticatedWebRouteWithChildren
   '/_authenticated/campaigns/$id': typeof AuthenticatedCampaignsIdRoute
   '/_authenticated/competitors/$id': typeof AuthenticatedCompetitorsIdRoute
   '/_authenticated/content/$id': typeof AuthenticatedContentIdRoute
@@ -241,6 +308,13 @@ export interface FileRoutesById {
   '/_authenticated/markets/$code': typeof AuthenticatedMarketsCodeRoute
   '/_authenticated/social/$postId': typeof AuthenticatedSocialPostIdRoute
   '/_authenticated/team/$id': typeof AuthenticatedTeamIdRoute
+  '/_authenticated/web/audit': typeof AuthenticatedWebAuditRoute
+  '/_authenticated/web/backlinks': typeof AuthenticatedWebBacklinksRoute
+  '/_authenticated/web/keywords': typeof AuthenticatedWebKeywordsRoute
+  '/_authenticated/web/locations': typeof AuthenticatedWebLocationsRoute
+  '/_authenticated/web/opportunities': typeof AuthenticatedWebOpportunitiesRoute
+  '/_authenticated/web/organic': typeof AuthenticatedWebOrganicRoute
+  '/_authenticated/web/reports': typeof AuthenticatedWebReportsRoute
   '/_authenticated/campaigns/': typeof AuthenticatedCampaignsIndexRoute
   '/_authenticated/competitors/': typeof AuthenticatedCompetitorsIndexRoute
   '/_authenticated/content/': typeof AuthenticatedContentIndexRoute
@@ -248,6 +322,7 @@ export interface FileRoutesById {
   '/_authenticated/markets/': typeof AuthenticatedMarketsIndexRoute
   '/_authenticated/social/': typeof AuthenticatedSocialIndexRoute
   '/_authenticated/team/': typeof AuthenticatedTeamIndexRoute
+  '/_authenticated/web/': typeof AuthenticatedWebIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -269,6 +344,13 @@ export interface FileRouteTypes {
     | '/markets/$code'
     | '/social/$postId'
     | '/team/$id'
+    | '/web/audit'
+    | '/web/backlinks'
+    | '/web/keywords'
+    | '/web/locations'
+    | '/web/opportunities'
+    | '/web/organic'
+    | '/web/reports'
     | '/campaigns/'
     | '/competitors/'
     | '/content/'
@@ -276,6 +358,7 @@ export interface FileRouteTypes {
     | '/markets/'
     | '/social/'
     | '/team/'
+    | '/web/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -287,7 +370,6 @@ export interface FileRouteTypes {
     | '/me'
     | '/overview'
     | '/reports'
-    | '/web'
     | '/campaigns/$id'
     | '/competitors/$id'
     | '/content/$id'
@@ -295,6 +377,13 @@ export interface FileRouteTypes {
     | '/markets/$code'
     | '/social/$postId'
     | '/team/$id'
+    | '/web/audit'
+    | '/web/backlinks'
+    | '/web/keywords'
+    | '/web/locations'
+    | '/web/opportunities'
+    | '/web/organic'
+    | '/web/reports'
     | '/campaigns'
     | '/competitors'
     | '/content'
@@ -302,6 +391,7 @@ export interface FileRouteTypes {
     | '/markets'
     | '/social'
     | '/team'
+    | '/web'
   id:
     | '__root__'
     | '/'
@@ -322,6 +412,13 @@ export interface FileRouteTypes {
     | '/_authenticated/markets/$code'
     | '/_authenticated/social/$postId'
     | '/_authenticated/team/$id'
+    | '/_authenticated/web/audit'
+    | '/_authenticated/web/backlinks'
+    | '/_authenticated/web/keywords'
+    | '/_authenticated/web/locations'
+    | '/_authenticated/web/opportunities'
+    | '/_authenticated/web/organic'
+    | '/_authenticated/web/reports'
     | '/_authenticated/campaigns/'
     | '/_authenticated/competitors/'
     | '/_authenticated/content/'
@@ -329,6 +426,7 @@ export interface FileRouteTypes {
     | '/_authenticated/markets/'
     | '/_authenticated/social/'
     | '/_authenticated/team/'
+    | '/_authenticated/web/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -515,8 +613,89 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTeamIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/web/': {
+      id: '/_authenticated/web/'
+      path: '/'
+      fullPath: '/web/'
+      preLoaderRoute: typeof AuthenticatedWebIndexRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/audit': {
+      id: '/_authenticated/web/audit'
+      path: '/audit'
+      fullPath: '/web/audit'
+      preLoaderRoute: typeof AuthenticatedWebAuditRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/backlinks': {
+      id: '/_authenticated/web/backlinks'
+      path: '/backlinks'
+      fullPath: '/web/backlinks'
+      preLoaderRoute: typeof AuthenticatedWebBacklinksRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/keywords': {
+      id: '/_authenticated/web/keywords'
+      path: '/keywords'
+      fullPath: '/web/keywords'
+      preLoaderRoute: typeof AuthenticatedWebKeywordsRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/locations': {
+      id: '/_authenticated/web/locations'
+      path: '/locations'
+      fullPath: '/web/locations'
+      preLoaderRoute: typeof AuthenticatedWebLocationsRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/opportunities': {
+      id: '/_authenticated/web/opportunities'
+      path: '/opportunities'
+      fullPath: '/web/opportunities'
+      preLoaderRoute: typeof AuthenticatedWebOpportunitiesRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/organic': {
+      id: '/_authenticated/web/organic'
+      path: '/organic'
+      fullPath: '/web/organic'
+      preLoaderRoute: typeof AuthenticatedWebOrganicRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
+    '/_authenticated/web/reports': {
+      id: '/_authenticated/web/reports'
+      path: '/reports'
+      fullPath: '/web/reports'
+      preLoaderRoute: typeof AuthenticatedWebReportsRouteImport
+      parentRoute: typeof AuthenticatedWebRoute
+    }
   }
 }
+
+interface AuthenticatedWebRouteChildren {
+  AuthenticatedWebAuditRoute: typeof AuthenticatedWebAuditRoute
+  AuthenticatedWebBacklinksRoute: typeof AuthenticatedWebBacklinksRoute
+  AuthenticatedWebKeywordsRoute: typeof AuthenticatedWebKeywordsRoute
+  AuthenticatedWebLocationsRoute: typeof AuthenticatedWebLocationsRoute
+  AuthenticatedWebOpportunitiesRoute: typeof AuthenticatedWebOpportunitiesRoute
+  AuthenticatedWebOrganicRoute: typeof AuthenticatedWebOrganicRoute
+  AuthenticatedWebReportsRoute: typeof AuthenticatedWebReportsRoute
+  AuthenticatedWebIndexRoute: typeof AuthenticatedWebIndexRoute
+}
+
+const AuthenticatedWebRouteChildren: AuthenticatedWebRouteChildren = {
+  AuthenticatedWebAuditRoute: AuthenticatedWebAuditRoute,
+  AuthenticatedWebBacklinksRoute: AuthenticatedWebBacklinksRoute,
+  AuthenticatedWebKeywordsRoute: AuthenticatedWebKeywordsRoute,
+  AuthenticatedWebLocationsRoute: AuthenticatedWebLocationsRoute,
+  AuthenticatedWebOpportunitiesRoute: AuthenticatedWebOpportunitiesRoute,
+  AuthenticatedWebOrganicRoute: AuthenticatedWebOrganicRoute,
+  AuthenticatedWebReportsRoute: AuthenticatedWebReportsRoute,
+  AuthenticatedWebIndexRoute: AuthenticatedWebIndexRoute,
+}
+
+const AuthenticatedWebRouteWithChildren =
+  AuthenticatedWebRoute._addFileChildren(AuthenticatedWebRouteChildren)
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
@@ -525,7 +704,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMeRoute: typeof AuthenticatedMeRoute
   AuthenticatedOverviewRoute: typeof AuthenticatedOverviewRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
-  AuthenticatedWebRoute: typeof AuthenticatedWebRoute
+  AuthenticatedWebRoute: typeof AuthenticatedWebRouteWithChildren
   AuthenticatedCampaignsIdRoute: typeof AuthenticatedCampaignsIdRoute
   AuthenticatedCompetitorsIdRoute: typeof AuthenticatedCompetitorsIdRoute
   AuthenticatedContentIdRoute: typeof AuthenticatedContentIdRoute
@@ -549,7 +728,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMeRoute: AuthenticatedMeRoute,
   AuthenticatedOverviewRoute: AuthenticatedOverviewRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
-  AuthenticatedWebRoute: AuthenticatedWebRoute,
+  AuthenticatedWebRoute: AuthenticatedWebRouteWithChildren,
   AuthenticatedCampaignsIdRoute: AuthenticatedCampaignsIdRoute,
   AuthenticatedCompetitorsIdRoute: AuthenticatedCompetitorsIdRoute,
   AuthenticatedContentIdRoute: AuthenticatedContentIdRoute,

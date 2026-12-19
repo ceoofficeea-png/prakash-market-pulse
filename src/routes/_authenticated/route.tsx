@@ -1,11 +1,24 @@
-import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useEffect, useMemo, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { AppSidebar } from "@/components/app/app-sidebar";
 import { AppTopbar } from "@/components/app/app-topbar";
 import { NoAccess } from "@/components/app/page";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  clearSessionToken,
+  heartbeatActiveSession,
+  SESSION_ENDED_MESSAGE,
+} from "@/lib/active-session";
 import { useCurrentUser } from "@/lib/api";
 import { FiltersProvider } from "@/lib/filters";
 import { allowedModules, moduleForPath, moduleLabel, MODULES } from "@/lib/permissions";
@@ -21,7 +34,37 @@ export const Route = createFileRoute("/_authenticated")({
   component: AppLayout,
 });
 
+const HEARTBEAT_MS = 60_000;
+
 function AppLayout() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  // Session heartbeat: every 60 seconds while the tab is open. A false answer
+  // means an admin ended the session (or it expired), so sign out at once.
+  useEffect(() => {
+    let stopped = false;
+    const ping = async () => {
+      const alive = await heartbeatActiveSession();
+      if (stopped || alive) return;
+      stopped = true;
+      clearSessionToken();
+      toast.error(SESSION_ENDED_MESSAGE);
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      await supabase.auth.signOut();
+      navigate({ to: "/auth", replace: true });
+    };
+    void ping();
+    const id = window.setInterval(() => {
+      void ping();
+    }, HEARTBEAT_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [navigate, queryClient]);
+
   return (
     <FiltersProvider>
       <SidebarProvider>
@@ -55,7 +98,13 @@ function ModuleGuard({ children }: { children: ReactNode }) {
 
   const role = me.data?.role ?? "viewer";
   const modules = me.data?.modules ?? null;
-  const allowed = useMemo(() => allowedModules(modules, role), [modules, role]);
+  const canUploadExcel = me.data?.canUploadExcel === true;
+  const allowed = useMemo(() => {
+    const list = allowedModules(modules, role);
+    // The ticketed Excel upload right opens Administration for that user.
+    if (canUploadExcel && !list.includes("admin")) return [...list, "admin" as const];
+    return list;
+  }, [modules, role, canUploadExcel]);
 
   const current = moduleForPath(path);
   const blockedModule = current !== null && !allowed.includes(current) ? current : null;
@@ -73,7 +122,10 @@ function ModuleGuard({ children }: { children: ReactNode }) {
         detail={`Your account can open ${allowed.length === 1 ? "only" : ""} ${allowed.map((id) => moduleLabel(id)).join(", ") || "no modules"}. Opening ${moduleLabel(blockedModule)} instead.`}
       />
     ) : (
-      <NoAccess what="any module" detail="No modules have been granted to your account yet. Ask an administrator to update your module access." />
+      <NoAccess
+        what="any module"
+        detail="No modules have been granted to your account yet. Ask an administrator to update your module access."
+      />
     );
   }
 

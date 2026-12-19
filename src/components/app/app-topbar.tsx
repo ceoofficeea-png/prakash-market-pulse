@@ -7,7 +7,14 @@ import { NAV } from "@/components/app/app-sidebar";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { supabase } from "@/integrations/supabase/client";
+import { endActiveSession } from "@/lib/active-session";
 import { useCurrentUser, useLookups } from "@/lib/api";
 import { initials } from "@/lib/format";
 import { allowedModules, roleLabel } from "@/lib/permissions";
@@ -41,6 +49,8 @@ export function AppTopbar() {
   }, []);
 
   const signOut = async () => {
+    // Free the single active login first, so another browser can sign in now.
+    await endActiveSession();
     await queryClient.cancelQueries();
     queryClient.clear();
     await supabase.auth.signOut();
@@ -79,7 +89,9 @@ export function AppTopbar() {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="h-9 gap-2 px-2">
               <Avatar className="size-7">
-                <AvatarFallback className="bg-primary/20 text-xs text-primary">{initials(name || "U")}</AvatarFallback>
+                <AvatarFallback className="bg-primary/20 text-xs text-primary">
+                  {initials(name || "U")}
+                </AvatarFallback>
               </Avatar>
               <span className="hidden max-w-40 truncate text-sm md:inline">{name}</span>
             </Button>
@@ -87,10 +99,12 @@ export function AppTopbar() {
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>
               <div className="truncate text-sm">{name}</div>
-              <div className="truncate text-xs font-normal text-muted-foreground">{me.data?.email}</div>
+              <div className="truncate text-xs font-normal text-muted-foreground">
+                {me.data?.email}
+              </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {me.data?.role === "admin" && (
+            {(me.data?.role === "admin" || me.data?.canUploadExcel) && (
               <DropdownMenuItem asChild>
                 <Link to="/admin">Administration</Link>
               </DropdownMenuItem>
@@ -115,21 +129,39 @@ export function AppTopbar() {
           </CommandGroup>
           <CommandGroup heading="Campaigns">
             {campaigns.map((c) => (
-              <CommandItem key={c.id} value={`campaign ${c.name} ${c.code}`} onSelect={() => go(() => navigate({ to: "/campaigns/$id", params: { id: String(c.id) } }))}>
+              <CommandItem
+                key={c.id}
+                value={`campaign ${c.name} ${c.code}`}
+                onSelect={() =>
+                  go(() => navigate({ to: "/campaigns/$id", params: { id: String(c.id) } }))
+                }
+              >
                 {c.name}
               </CommandItem>
             ))}
           </CommandGroup>
           <CommandGroup heading="Markets">
             {countries.map((c) => (
-              <CommandItem key={c.code} value={`market ${c.name}`} onSelect={() => go(() => navigate({ to: "/markets/$code", params: { code: c.code } }))}>
+              <CommandItem
+                key={c.code}
+                value={`market ${c.name}`}
+                onSelect={() =>
+                  go(() => navigate({ to: "/markets/$code", params: { code: c.code } }))
+                }
+              >
                 {c.flag} {c.name}
               </CommandItem>
             ))}
           </CommandGroup>
           <CommandGroup heading="Team">
             {team.map((m) => (
-              <CommandItem key={m.id} value={`team ${m.name}`} onSelect={() => go(() => navigate({ to: "/team/$id", params: { id: String(m.id) } }))}>
+              <CommandItem
+                key={m.id}
+                value={`team ${m.name}`}
+                onSelect={() =>
+                  go(() => navigate({ to: "/team/$id", params: { id: String(m.id) } }))
+                }
+              >
                 {m.name} <span className="text-xs text-muted-foreground">· {m.title}</span>
               </CommandItem>
             ))}

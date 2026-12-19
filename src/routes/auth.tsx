@@ -2,7 +2,7 @@ import "@lovable.dev/cloud-auth-js/styles.css";
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -14,6 +14,11 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lovable } from "@/integrations/lovable";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  clearSessionToken,
+  SESSION_LOCKED_MESSAGE,
+  startActiveSession,
+} from "@/lib/active-session";
 import { signInEmail } from "@/lib/login-identifier";
 
 const searchSchema = z.object({ redirect: z.string().optional() });
@@ -66,13 +71,20 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  // While a password sign-in runs its session gate, auth events must not
+  // redirect yet: a blocked login has to stay on this page.
+  const manualAuth = useRef(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: safePath(redirectTo), replace: true });
+      if (!manualAuth.current && data.session) {
+        navigate({ to: safePath(redirectTo), replace: true });
+      }
     });
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_IN" && session) navigate({ to: safePath(redirectTo), replace: true });
+      if (event === "SIGNED_IN" && session && !manualAuth.current) {
+        navigate({ to: safePath(redirectTo), replace: true });
+      }
     });
     return () => data.subscription.unsubscribe();
   }, [navigate, redirectTo]);
@@ -82,11 +94,29 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({
+        manualAuth.current = true;
+        const { data: signed, error } = await supabase.auth.signInWithPassword({
           email: signInEmail(form.email),
           password: form.password,
         });
         if (error) throw error;
+        const user = signed.user;
+        if (!user) throw new Error("Sign-in did not return a user.");
+
+        // Single active login (Option A): lock the account while another
+        // browser holds a session that was active in the last 5 minutes.
+        const session = await startActiveSession(user.id);
+        if (!session.ok) {
+          await supabase.auth.signOut();
+          clearSessionToken();
+          if (session.reason === "locked") {
+            toast.error(SESSION_LOCKED_MESSAGE);
+            return;
+          }
+          throw new Error(session.message || "Could not start your session.");
+        }
+        navigate({ to: safePath(redirectTo), replace: true });
+        return;
       } else if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           email: form.email,
@@ -112,6 +142,7 @@ function AuthPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
     } finally {
+      manualAuth.current = false;
       setBusy(false);
     }
   };

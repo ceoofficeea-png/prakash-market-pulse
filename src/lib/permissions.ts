@@ -1,9 +1,21 @@
 export type AppRole = "admin" | "manager" | "analyst" | "viewer";
 
 export const ROLES: { id: AppRole; label: string; description: string }[] = [
-  { id: "admin", label: "Administrator", description: "Full access, user roles and API connections" },
-  { id: "manager", label: "Marketing Manager", description: "Plan campaigns, tasks, reports and social" },
-  { id: "analyst", label: "Analyst / Executive", description: "Work leads, content and AI insights" },
+  {
+    id: "admin",
+    label: "Administrator",
+    description: "Full access, user roles and API connections",
+  },
+  {
+    id: "manager",
+    label: "Marketing Manager",
+    description: "Plan campaigns, tasks, reports and social",
+  },
+  {
+    id: "analyst",
+    label: "Analyst / Executive",
+    description: "Work leads, content and AI insights",
+  },
   { id: "viewer", label: "Viewer", description: "Read-only access to all dashboards" },
 ];
 
@@ -49,6 +61,15 @@ export const roleLabel = (r: AppRole) => ROLES.find((x) => x.id === r)?.label ??
 
 /** Viewers have no row-level read access to leads; mirrors the RLS policy on leads/lead_activities. */
 export const canReadLeads = (roles: AppRole[]) => can(roles, "leads.read");
+
+/**
+ * Excel / data file upload in Administration. Administrators always hold it;
+ * every other role needs the ticketed flag saved on `user_module_access`.
+ */
+export function canUploadExcel(roles: AppRole[], canUploadFlag?: boolean): boolean {
+  if (roles.includes("admin")) return true;
+  return canUploadFlag === true;
+}
 
 /* ---------- Module access ---------- */
 /**
