@@ -8,7 +8,7 @@ import { KpiCard } from "@/components/app/kpi-card";
 import { KpiGrid } from "@/components/app/page";
 import { SeoEmpty, SeoSection } from "@/components/app/seo-nav";
 import { useLookups, useSeoKeywordHistory, useSeoRankings, type SeoRankingRow } from "@/lib/api";
-import { fmtCompact, fmtShortDate } from "@/lib/format";
+import { fmtAed, fmtCompact, fmtShortDate } from "@/lib/format";
 import { seoQueryFilters, useSeoFilters } from "@/lib/seo-filters";
 import { cn } from "@/lib/utils";
 
@@ -154,7 +154,7 @@ function KeywordsPage() {
             header: "CPC",
             align: "right",
             value: (r) => r.cpc,
-            cell: (r) => (r.cpc == null ? "—" : `$${Number(r.cpc).toFixed(2)}`),
+            cell: (r) => (r.cpc == null ? "—" : fmtAed(Number(r.cpc))),
           },
           {
             key: "clicks",

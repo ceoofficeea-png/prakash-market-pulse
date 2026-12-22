@@ -104,7 +104,7 @@ export function AppTopbar() {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {(me.data?.role === "admin" || me.data?.canUploadExcel) && (
+            {(me.data?.role === "admin" || me.data?.canUploadExcel || me.data?.isSuperuser) && (
               <DropdownMenuItem asChild>
                 <Link to="/admin">Administration</Link>
               </DropdownMenuItem>

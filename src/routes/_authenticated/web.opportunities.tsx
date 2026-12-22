@@ -5,7 +5,7 @@ import { KpiCard } from "@/components/app/kpi-card";
 import { KpiGrid } from "@/components/app/page";
 import { SeoEmpty, SeoSection } from "@/components/app/seo-nav";
 import { useLookups, useSeoRankings } from "@/lib/api";
-import { fmtCompact } from "@/lib/format";
+import { fmtAed, fmtCompact } from "@/lib/format";
 import { seoQueryFilters, useSeoFilters } from "@/lib/seo-filters";
 
 export const Route = createFileRoute("/_authenticated/web/opportunities")({
@@ -121,7 +121,7 @@ function OpportunitiesPage() {
                 header: "CPC",
                 align: "right",
                 value: (r) => r.cpc,
-                cell: (r) => (r.cpc == null ? "—" : `$${Number(r.cpc).toFixed(2)}`),
+                cell: (r) => (r.cpc == null ? "—" : fmtAed(Number(r.cpc))),
               },
             ]}
           />

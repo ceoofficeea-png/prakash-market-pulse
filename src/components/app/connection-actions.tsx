@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Plug, Trash2 } from "lucide-react";
+import { Plug, Settings2, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -92,6 +92,87 @@ const MODULE_TABLES: Record<string, readonly CleanupTable[]> = {
   Content: ["content_items"],
   Reports: ["reports"],
 };
+
+/**
+ * Make sure an `api_connections` row exists for a connector so credentials,
+ * test discovery and sync all have one card to update. Returns true when a
+ * new row was inserted.
+ */
+export async function ensureConnectionRow(input: {
+  provider: string;
+  category: string;
+  description: string;
+  modules: string[];
+  sync_frequency: string;
+  status?: string;
+  accounts_linked?: number;
+}): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("api_connections")
+    .select("id")
+    .ilike("provider", input.provider)
+    .order("id")
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`Could not read the saved connections: ${error.message}`);
+  if (data) return false;
+
+  const payload: ConnectionInsert = {
+    provider: input.provider,
+    category: input.category,
+    status: input.status ?? "Not connected",
+    description: input.description,
+    accounts_linked: input.accounts_linked ?? 0,
+    sync_frequency: input.sync_frequency,
+    modules: input.modules,
+  };
+  const { error: insertError } = await supabase.from("api_connections").insert(payload);
+  if (insertError) throw new Error(insertError.message);
+  return true;
+}
+
+/** Configure button for a fallback card that has no wired connector yet: seeds the row. */
+export function SeedConnectionAction({
+  provider,
+  category,
+  description,
+  modules,
+  syncFrequency = "Daily",
+}: {
+  provider: string;
+  category: string;
+  description: string;
+  modules: string[];
+  syncFrequency?: string;
+}) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+
+  const seed = async () => {
+    setBusy(true);
+    try {
+      await ensureConnectionRow({
+        provider,
+        category,
+        description,
+        modules,
+        sync_frequency: syncFrequency,
+      });
+      await qc.invalidateQueries({ queryKey: ["api_connections"] });
+      toast.success(`${provider} added to API connections`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add the connection");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button size="sm" variant="outline" onClick={() => void seed()} disabled={busy}>
+      <Settings2 className="size-3.5" /> {busy ? "Adding…" : "Configure"}
+    </Button>
+  );
+}
 
 /** Always read the saved connections from the database, never from the cache. */
 async function fetchAllConnections(): Promise<Connection[]> {

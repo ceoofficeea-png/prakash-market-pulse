@@ -4,6 +4,7 @@
  */
 import type { ConnectorConfig, ConnectorTestResult } from "@/lib/connectors/types";
 import { ConnectorError } from "@/lib/connectors/http.server";
+import { fetchGuarded } from "@/lib/connectors/url-guard.server";
 import { readTelemetryFeed } from "@/lib/connectors/feed.server";
 import {
   describeError,
@@ -27,9 +28,8 @@ const DEFAULT_SITE = "https://www.prakashpump.com/";
 async function readSite(url: string): Promise<{ status: number; title: string | null }> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchGuarded(url, {
       headers: { accept: "text/html,application/xhtml+xml" },
-      redirect: "follow",
       signal: AbortSignal.timeout(20_000),
     });
   } catch (err) {
@@ -37,7 +37,7 @@ async function readSite(url: string): Promise<{ status: number; title: string | 
       `Could not reach ${url} (${err instanceof Error ? err.message : "network error"}).`,
     );
   }
-  const html = await response.text();
+  const html = (await response.text()).slice(0, 200_000);
   const title = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim() ?? null;
   return { status: response.status, title };
 }

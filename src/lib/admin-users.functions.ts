@@ -222,8 +222,8 @@ export const deleteTeamUser = createServerFn({ method: "POST" })
 
 /**
  * Admin-only: every account with its saved module access.
- * Module access lives in the protected access table, so the admin screen reads
- * the current database-backed grants rather than stale session metadata.
+ * Module access lives in auth app metadata, which the browser cannot read for
+ * other people, so the admin screen gets it from the server.
  */
 export const listUserAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -237,16 +237,18 @@ export const listUserAccess = createServerFn({ method: "GET" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const since = new Date(Date.now() - 5 * 60_000).toISOString();
-    const [usersResult, sessionsResult, accessResult] = await Promise.all([
+    const [usersResult, sessionsResult, accessResult, superuserResult] = await Promise.all([
       supabaseAdmin.auth.admin.listUsers({ perPage: 1000 }),
       supabaseAdmin
         .from("user_active_sessions")
         .select("user_id, user_agent, last_active_at")
         .eq("is_active", true)
         .gte("last_active_at", since),
-      supabaseAdmin.from("user_module_access").select("user_id, modules, can_upload_excel"),
+      supabaseAdmin.from("user_module_access").select("user_id, can_upload_excel"),
+      supabaseAdmin.rpc("superuser_user_ids"),
     ]);
     if (usersResult.error) throw new Error(usersResult.error.message);
+    const superuserIds = new Set(superuserResult.data ?? []);
     // Session and access tables are optional on older databases: treat a read
     // error as "no active session / no upload right" instead of failing the list.
     const sessions = new Map(
@@ -258,14 +260,19 @@ export const listUserAccess = createServerFn({ method: "GET" })
     const uploadById = new Map(
       (accessResult.data ?? []).map((a) => [a.user_id, a.can_upload_excel === true]),
     );
-    const modulesById = new Map((accessResult.data ?? []).map((a) => [a.user_id, a.modules]));
 
     return usersResult.data.users.map((u) => ({
       id: u.id,
       email: u.email ?? "",
       lastSignInAt: u.last_sign_in_at ?? null,
-      modules: modulesById.get(u.id) ?? null,
+      modules: Array.isArray(u.app_metadata?.["modules"])
+        ? (u.app_metadata["modules"] as string[])
+        : null,
       canUploadExcel: uploadById.get(u.id) === true,
+      isSuperuser:
+        superuserIds.has(u.id) ||
+        u.app_metadata?.["is_superuser"] === true ||
+        u.app_metadata?.["superuser"] === true,
       activeSession: sessions.get(u.id) ?? null,
     }));
   });

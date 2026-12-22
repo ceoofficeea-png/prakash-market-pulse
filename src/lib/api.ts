@@ -23,143 +23,6 @@ export type MetricsRow = Database["public"]["Functions"]["metrics_breakdown"]["R
 export type WebRow = Database["public"]["Functions"]["web_breakdown"]["Returns"][number];
 export type SocialRow = Database["public"]["Functions"]["social_breakdown"]["Returns"][number];
 
-/** Local contract for migration 0021; Cloud has not applied it, so generated types omit it. */
-export interface SeoLocationRow {
-  id: number;
-  country_code: string;
-  location_type: string;
-  state_name: string | null;
-  city_name: string | null;
-  created_at: string;
-}
-
-export interface SeoRankingRow {
-  keyword_id: number;
-  keyword: string;
-  country_code: string | null;
-  location_id: number | null;
-  state_name: string | null;
-  city_name: string | null;
-  search_engine: string;
-  device: string;
-  language: string;
-  position: number | null;
-  prev_position: number | null;
-  position_change: number | null;
-  search_volume: number | null;
-  difficulty: number | null;
-  cpc: number | null;
-  clicks: number;
-  impressions: number;
-  url: string | null;
-  serp_features: string[];
-  data_source: string;
-  checked_at: string;
-}
-
-export interface SeoHistoryRow {
-  checked_at: string;
-  position: number | null;
-  clicks: number;
-  impressions: number;
-  search_volume: number | null;
-  url: string | null;
-}
-
-export interface SeoSearchRow {
-  key: string;
-  clicks: number;
-  impressions: number;
-  queries: number;
-  avg_position: number | null;
-  ctr: number | null;
-}
-
-export interface SeoBacklinkRow {
-  date: string;
-  total_backlinks: number | null;
-  referring_domains: number | null;
-  authority_score: number | null;
-  follow_links: number | null;
-  nofollow_links: number | null;
-  new_backlinks: number | null;
-  lost_backlinks: number | null;
-  prev_total_backlinks: number | null;
-  prev_referring_domains: number | null;
-  data_source: string;
-}
-
-export interface SeoAuditRow {
-  id: number;
-  status: string;
-  health_score: number | null;
-  pages_crawled: number;
-  error_count: number;
-  warning_count: number;
-  notice_count: number;
-  started_at: string;
-  finished_at: string | null;
-  data_source: string;
-}
-
-type SeoQueryResult<T> = PromiseLike<{ data: T | null; error: { message: string } | null }>;
-type SeoLocationQuery = SeoQueryResult<SeoLocationRow[]> & {
-  order: (column: "country_code" | "state_name" | "city_name") => SeoLocationQuery;
-};
-
-interface SeoApiClient {
-  from: (table: "seo_locations") => {
-    select: (columns: "*") => SeoLocationQuery;
-  };
-  rpc: {
-    (
-      name: "seo_keyword_rankings",
-      args: {
-        p_from: string;
-        p_to: string;
-        p_countries?: string[];
-        p_location_id?: number;
-        p_engine?: string;
-        p_device?: string;
-        p_language?: string;
-        p_search?: string;
-        p_source?: string;
-      },
-    ): SeoQueryResult<SeoRankingRow[]>;
-    (
-      name: "seo_keyword_history_trend",
-      args: {
-        p_keyword_id: number;
-        p_from: string;
-        p_to: string;
-        p_location_id?: number;
-        p_engine?: string;
-        p_device?: string;
-        p_language?: string;
-      },
-    ): SeoQueryResult<SeoHistoryRow[]>;
-    (
-      name: "seo_search_summary",
-      args: {
-        p_dim: string;
-        p_from: string;
-        p_to: string;
-        p_countries?: string[];
-        p_location_id?: number;
-        p_engine?: string;
-        p_device?: string;
-      },
-    ): SeoQueryResult<SeoSearchRow[]>;
-    (
-      name: "seo_backlink_summary",
-      args: { p_from: string; p_to: string; p_source?: string },
-    ): SeoQueryResult<SeoBacklinkRow[]>;
-    (name: "seo_audit_latest"): SeoQueryResult<SeoAuditRow[]>;
-  };
-}
-
-const seoClient = supabase as unknown as SeoApiClient;
-
 const REF = { staleTime: 5 * 60_000 };
 
 function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -176,7 +39,7 @@ export function useCurrentUser() {
       const { data: auth } = await supabase.auth.getUser();
       const user = auth.user;
       if (!user) return null;
-      const [profile, roles, access] = await Promise.all([
+      const [profile, roles, access, superuser] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", user.id),
         supabase
@@ -184,6 +47,7 @@ export function useCurrentUser() {
           .select("can_upload_excel")
           .eq("user_id", user.id)
           .maybeSingle(),
+        supabase.rpc("current_user_is_superuser"),
       ]);
       const roleList = (roles.data ?? []).map((r) => r.role as AppRole);
       const modules = Array.isArray(user.app_metadata?.["modules"])
@@ -199,6 +63,11 @@ export function useCurrentUser() {
         modules,
         /** Ticketed Excel upload right from `user_module_access`. */
         canUploadExcel: access.data?.can_upload_excel === true,
+        /** Superuser from the live database storage, with metadata fallback. */
+        isSuperuser:
+          superuser.data === true ||
+          user.app_metadata?.["is_superuser"] === true ||
+          user.app_metadata?.["superuser"] === true,
       };
     },
   });
@@ -340,6 +209,16 @@ export function useSocial(
 }
 
 /* ---------- SEO intelligence ---------- */
+export type SeoLocationRow = Row<"seo_locations">;
+export type SeoRankingRow =
+  Database["public"]["Functions"]["seo_keyword_rankings"]["Returns"][number];
+export type SeoHistoryRow =
+  Database["public"]["Functions"]["seo_keyword_history_trend"]["Returns"][number];
+export type SeoSearchRow = Database["public"]["Functions"]["seo_search_summary"]["Returns"][number];
+export type SeoBacklinkRow =
+  Database["public"]["Functions"]["seo_backlink_summary"]["Returns"][number];
+export type SeoAuditRow = Database["public"]["Functions"]["seo_audit_latest"]["Returns"][number];
+
 /** Saved country, state and city rows. A rank always points at one of these. */
 export const useSeoLocations = () =>
   useQuery({
@@ -347,7 +226,7 @@ export const useSeoLocations = () =>
     ...REF,
     queryFn: async () =>
       unwrap(
-        await seoClient
+        await supabase
           .from("seo_locations")
           .select("*")
           .order("country_code")
@@ -386,7 +265,7 @@ export function useSeoRankings(opts: SeoOpts = {}) {
     queryKey: ["seo_rankings", params],
     placeholderData: keepPreviousData,
     queryFn: async () =>
-      unwrap(await seoClient.rpc("seo_keyword_rankings", params)),
+      unwrap(await supabase.rpc("seo_keyword_rankings", params)) as SeoRankingRow[],
   });
 }
 
@@ -407,7 +286,7 @@ export function useSeoKeywordHistory(keywordId: number | null, opts: SeoOpts = {
     enabled: keywordId != null,
     placeholderData: keepPreviousData,
     queryFn: async () =>
-      unwrap(await seoClient.rpc("seo_keyword_history_trend", params)),
+      unwrap(await supabase.rpc("seo_keyword_history_trend", params)) as SeoHistoryRow[],
   });
 }
 
@@ -426,7 +305,7 @@ export function useSeoSearch(dim: string, opts: SeoOpts = {}) {
   return useQuery({
     queryKey: ["seo_search", params],
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await seoClient.rpc("seo_search_summary", params)),
+    queryFn: async () => unwrap(await supabase.rpc("seo_search_summary", params)) as SeoSearchRow[],
   });
 }
 
@@ -441,7 +320,7 @@ export function useSeoBacklinks(opts: Pick<SeoOpts, "from" | "to" | "source"> = 
   return useQuery({
     queryKey: ["seo_backlinks", params],
     queryFn: async () =>
-      unwrap(await seoClient.rpc("seo_backlink_summary", params))[0] ?? null,
+      (unwrap(await supabase.rpc("seo_backlink_summary", params)) as SeoBacklinkRow[])[0] ?? null,
   });
 }
 
@@ -451,7 +330,7 @@ export const useSeoAudit = () =>
     queryKey: ["seo_audit_latest"],
     staleTime: 60_000,
     queryFn: async () =>
-      unwrap(await seoClient.rpc("seo_audit_latest"))[0] ?? null,
+      (unwrap(await supabase.rpc("seo_audit_latest")) as SeoAuditRow[])[0] ?? null,
   });
 
 export function totals(rows: MetricsRow[] | undefined) {

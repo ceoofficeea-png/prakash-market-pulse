@@ -29,7 +29,22 @@ export async function requireRole(
   message: string,
 ): Promise<void> {
   const held = await callerRoles(supabase, userId);
-  if (!held.some((r) => roles.includes(r))) throw new Error(message);
+  if (held.some((r) => roles.includes(r))) return;
+  // A superuser always holds administrator-level access (read live storage).
+  if (roles.includes("admin")) {
+    const admin = await adminClient();
+    const { data: superuser } = await admin.rpc("current_is_superuser", {
+      _user_id: userId,
+    });
+    if (superuser === true) return;
+    const { data } = await admin.auth.admin.getUserById(userId);
+    if (
+      data.user?.app_metadata?.["is_superuser"] === true ||
+      data.user?.app_metadata?.["superuser"] === true
+    )
+      return;
+  }
+  throw new Error(message);
 }
 
 /** Replace a user's role, refusing to leave the workspace without an admin. */
@@ -106,7 +121,6 @@ export async function createLoginUser(input: {
   if (profileErr) throw new Error(profileErr.message);
 
   await setUserRole(userId, input.role);
-  await setUserModules(userId, input.modules, false);
   return { userId, username };
 }
 
@@ -202,28 +216,22 @@ export async function setUserModules(
   canUploadExcel?: boolean | undefined,
 ): Promise<void> {
   const admin = await adminClient();
-  const { data: existingAccess, error: accessReadError } = await admin
-    .from("user_module_access")
-    .select("can_upload_excel")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (accessReadError) throw new Error("Unable to load the user's saved access.");
-
-  const { error: accessError } = await admin.from("user_module_access").upsert(
-    {
-      user_id: userId,
-      modules,
-      can_upload_excel: canUploadExcel ?? existingAccess?.can_upload_excel ?? false,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id" },
-  );
-  if (accessError) throw new Error("Unable to save the user's module access.");
-
   const { data, error } = await admin.auth.admin.getUserById(userId);
   if (error || !data.user) throw new Error(error?.message ?? "Unknown user");
   const { error: updateError } = await admin.auth.admin.updateUserById(userId, {
     app_metadata: { ...data.user.app_metadata, modules },
   });
   if (updateError) throw new Error(updateError.message);
+
+  if (canUploadExcel !== undefined) {
+    const { error: accessError } = await admin.from("user_module_access").upsert(
+      {
+        user_id: userId,
+        can_upload_excel: canUploadExcel,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" },
+    );
+    if (accessError) throw new Error(accessError.message);
+  }
 }

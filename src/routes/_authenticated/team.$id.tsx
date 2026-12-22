@@ -10,7 +10,7 @@ import { AssignTaskDialog, RemoveTeammateDialog } from "@/components/app/team-ac
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
 import { useCurrentUser, useKpis, useLeads, useLookups, useTasks } from "@/lib/api";
-import { fmtDate, fmtNum, fmtPct, fmtUsd, initials } from "@/lib/format";
+import { fmtDate, fmtNum, fmtPct, fmtUsd, initials, isTaskDone } from "@/lib/format";
 import { can, canReadLeads } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/team/$id")({
@@ -108,8 +108,8 @@ function MemberDetail() {
         <DetailStat label="On-time rate" value={fmtPct(Number(last?.on_time_rate ?? 0), 0)} />
         <DetailStat
           label="Tasks done"
-          value={fmtNum(ts.filter((t) => t.status === "Done").length)}
-          sub={`${ts.filter((t) => t.status !== "Done").length} open`}
+          value={fmtNum(ts.filter((t) => isTaskDone(t)).length)}
+          sub={`${ts.filter((t) => !isTaskDone(t)).length} open`}
         />
         <DetailStat
           label="Leads owned"

@@ -6,11 +6,16 @@ import { requireRole } from "@/lib/user-admin.server";
 
 const syncFrequencyEnum = z.enum(["Daily", "Hourly", "Manual"]);
 
+const metaObjectId = z
+  .string()
+  .trim()
+  .regex(/^\d{5,30}$/, "Use the numeric Meta object ID only.");
+
 const testInput = z.object({
   accessToken: z.string().trim().max(2000).optional(),
   adAccountId: z.string().trim().max(60).optional(),
-  pageId: z.string().trim().max(60).optional(),
-  instagramAccountId: z.string().trim().max(60).optional(),
+  pageId: metaObjectId.optional(),
+  instagramAccountId: metaObjectId.optional(),
   syncFrequency: syncFrequencyEnum.optional(),
 });
 

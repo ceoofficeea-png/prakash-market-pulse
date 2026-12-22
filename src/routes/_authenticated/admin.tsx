@@ -2,13 +2,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Database, FileSpreadsheet, Plug, ShieldCheck, Users } from "lucide-react";
+import { Database, FileSpreadsheet, Plug, RotateCcw, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AddUserDialog } from "@/components/app/add-user-dialog";
 import { AddTeammateDialog } from "@/components/app/team-actions";
-import { AddConnectionDialog, RemoveConnectionAction } from "@/components/app/connection-actions";
+import {
+  AddConnectionDialog,
+  RemoveConnectionAction,
+  SeedConnectionAction,
+} from "@/components/app/connection-actions";
 import { ConnectorActions } from "@/components/app/connector-dialog";
+import { findConnector } from "@/lib/connectors/registry";
 import { DataTable } from "@/components/app/data-table";
 import { ExcelImportPanel } from "@/components/app/excel-import";
 import { KpiCard } from "@/components/app/kpi-card";
@@ -27,6 +32,16 @@ import {
 } from "@/components/app/user-admin-actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -75,6 +90,88 @@ const MATRIX: { area: string; roles: AppRole[] }[] = [
   { area: "Manage users, roles & API connections", roles: ["admin"] },
 ];
 
+type StandardConnection = {
+  provider: string;
+  category: string;
+  description: string;
+  sync_frequency: string;
+  modules: string[];
+};
+
+/** Shown when `api_connections` is empty, so every standard source has a card. */
+const STANDARD_CONNECTIONS: StandardConnection[] = [
+  {
+    provider: "Meta Business Suite",
+    category: "Advertising",
+    description: "Facebook Pages, Instagram Business and Meta Ads from one Business app.",
+    sync_frequency: "Daily",
+    modules: ["Google & Meta Ads", "Social Media", "CRM & Leads", "Executive Overview"],
+  },
+  {
+    provider: "Google Ads",
+    category: "Advertising",
+    description: "Campaign spend, impressions, clicks, CPC and conversions from Google Ads.",
+    sync_frequency: "Hourly",
+    modules: ["Google & Meta Ads", "Campaigns", "Executive Overview"],
+  },
+  {
+    provider: "Google Analytics 4",
+    category: "Web Analytics",
+    description: "Daily users, sessions, pageviews, bounce rate and landing pages from GA4.",
+    sync_frequency: "Hourly",
+    modules: ["Website & SEO", "Executive Overview"],
+  },
+  {
+    provider: "YouTube",
+    category: "Social",
+    description: "Channel subscribers and views, daily view deltas and recent videos.",
+    sync_frequency: "Daily",
+    modules: ["Social Media"],
+  },
+  {
+    provider: "WhatsApp Business",
+    category: "CRM",
+    description: "Conversation volume and pump inquiry conversations from the Cloud API.",
+    sync_frequency: "Daily",
+    modules: ["CRM & Leads", "Social Media"],
+  },
+  {
+    provider: "Prakash Pump Website",
+    category: "Web Analytics",
+    description: "Direct telemetry from prakashpump.com: traffic, pages and inquiries.",
+    sync_frequency: "Hourly",
+    modules: ["Website & SEO", "CRM & Leads"],
+  },
+  {
+    provider: "Snapchat",
+    category: "Social",
+    description: "Snap Ads spend, impressions and swipe-ups, plus profile reach.",
+    sync_frequency: "Daily",
+    modules: ["Social Media", "Google & Meta Ads"],
+  },
+  {
+    provider: "X",
+    category: "Social",
+    description: "Follower count, recent post impressions, likes and reposts.",
+    sync_frequency: "Daily",
+    modules: ["Social Media"],
+  },
+  {
+    provider: "TikTok",
+    category: "Social",
+    description: "Profile followers, profile views and video engagement.",
+    sync_frequency: "Daily",
+    modules: ["Social Media"],
+  },
+  {
+    provider: "Google Search Console",
+    category: "SEO",
+    description: "Search queries, impressions and rankings from Search Console.",
+    sync_frequency: "Daily",
+    modules: ["Website & SEO"],
+  },
+];
+
 const TABLES = [
   ["countries", "Markets & market intelligence"],
   ["products", "Product lines"],
@@ -95,9 +192,11 @@ function AdminPage() {
   const me = useCurrentUser();
   const qc = useQueryClient();
   const connections = useConnections();
-  const isAdmin = can(me.data?.roles ?? [], "admin.access");
+  const isSuperuser = me.data?.isSuperuser === true;
+  const isAdmin = can(me.data?.roles ?? [], "admin.access") || isSuperuser;
   // The Data Import tab needs the ticketed flag; admins always hold it.
-  const canImport = canUploadExcel(me.data?.roles ?? [], me.data?.canUploadExcel === true);
+  const canImport =
+    canUploadExcel(me.data?.roles ?? [], me.data?.canUploadExcel === true) || isSuperuser;
 
   const listAccess = useServerFn(listUserAccess);
   const changeRole = useServerFn(updateTeamUserRole);
@@ -128,6 +227,7 @@ function AdminPage() {
       const modulesById = new Map(access.map((a) => [a.id, a.modules]));
       const signInById = new Map(access.map((a) => [a.id, a.lastSignInAt]));
       const uploadById = new Map(access.map((a) => [a.id, a.canUploadExcel]));
+      const superuserById = new Map(access.map((a) => [a.id, a.isSuperuser]));
       const sessionById = new Map(access.map((a) => [a.id, a.activeSession]));
       // Map roster row -> sign-in, then count assigned tasks per sign-in.
       const memberUserById = new Map((members.data ?? []).map((m) => [m.id, m.user_id]));
@@ -142,6 +242,7 @@ function AdminPage() {
         modules: modulesById.get(u.id) ?? null,
         lastSignInAt: signInById.get(u.id) ?? null,
         canUploadExcel: uploadById.get(u.id) === true,
+        isSuperuser: superuserById.get(u.id) === true,
         activeSession: sessionById.get(u.id) ?? null,
         tasks: taskCountByUser.get(u.id) ?? 0,
       }));
@@ -158,6 +259,38 @@ function AdminPage() {
       toast.success("Role updated");
       qc.invalidateQueries({ queryKey: ["admin-users"] });
       qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const setSuperuser = useMutation({
+    mutationFn: async ({ userId, status }: { userId: string; status: boolean }) => {
+      const { error } = await supabase.rpc("set_superuser_status", {
+        _target_user_id: userId,
+        _status: status,
+      });
+      if (error) throw error;
+    },
+    onSuccess: (_data, vars) => {
+      toast.success(vars.status ? "Superuser status granted" : "Superuser status removed");
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+      qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetConfirm, setResetConfirm] = useState("");
+  const resetData = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc("reset_all_data_to_zero");
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("All data reset to 0");
+      setResetOpen(false);
+      setResetConfirm("");
+      qc.invalidateQueries();
     },
     onError: (e) => toast.error(e.message),
   });
@@ -188,7 +321,30 @@ function AdminPage() {
   if (me.isLoading) return null;
   if (!canImport) return <NoAccess what="Administration" />;
 
-  const conn = connections.data ?? [];
+  const savedConnections = connections.data ?? [];
+  const conn = savedConnections.length
+    ? savedConnections.map((c) => ({
+        id: c.id as number | null,
+        provider: c.provider,
+        category: c.category,
+        status: c.status,
+        description: c.description,
+        accounts_linked: c.accounts_linked,
+        last_sync_at: c.last_sync_at,
+        sync_frequency: c.sync_frequency,
+        modules: c.modules,
+      }))
+    : STANDARD_CONNECTIONS.map((c) => ({
+        id: null as number | null,
+        provider: c.provider,
+        category: c.category,
+        status: "Not connected",
+        description: c.description,
+        accounts_linked: 0,
+        last_sync_at: null as string | null,
+        sync_frequency: c.sync_frequency,
+        modules: c.modules,
+      }));
 
   return (
     <>
@@ -304,6 +460,11 @@ function AdminPage() {
                           {r.full_name}
                           {r.id === me.data?.id && (
                             <span className="eyebrow ml-2 text-primary">You</span>
+                          )}
+                          {r.isSuperuser && (
+                            <Badge variant="signal" className="ml-2 rounded-full text-[10px]">
+                              Superuser
+                            </Badge>
                           )}
                         </div>
                         <div className="text-xs text-muted-foreground">
@@ -444,6 +605,24 @@ function AdminPage() {
                         {!isSelf && r.activeSession && (
                           <EndSessionAction userId={r.id} name={label} />
                         )}
+                        {!isSelf && isSuperuser && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            disabled={setSuperuser.isPending}
+                            onClick={() =>
+                              setSuperuser.mutate({ userId: r.id, status: !r.isSuperuser })
+                            }
+                            title={
+                              r.isSuperuser
+                                ? `Remove superuser from ${label}`
+                                : `Make ${label} a superuser`
+                            }
+                          >
+                            {r.isSuperuser ? "Remove superuser" : "Make superuser"}
+                          </Button>
+                        )}
                         {!isSelf && (
                           <>
                             <AccountStatusAction
@@ -543,7 +722,11 @@ function AdminPage() {
                         {c.accounts_linked} accounts · {c.sync_frequency} · {c.modules.length}{" "}
                         modules
                       </span>
-                      <RemoveConnectionAction connection={c} />
+                      {(() => {
+                        const row =
+                          c.id == null ? undefined : savedConnections.find((x) => x.id === c.id);
+                        return row ? <RemoveConnectionAction connection={row} /> : null;
+                      })()}
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>
@@ -554,8 +737,16 @@ function AdminPage() {
                       </span>
                       {/meta/i.test(c.provider) ? (
                         <MetaConnectorActions provider={c.provider} />
-                      ) : (
+                      ) : findConnector(c.provider) ? (
                         <ConnectorActions provider={c.provider} />
+                      ) : (
+                        <SeedConnectionAction
+                          provider={c.provider}
+                          category={c.category}
+                          description={c.description}
+                          modules={c.modules}
+                          syncFrequency={c.sync_frequency}
+                        />
                       )}
                     </div>
                   </div>
@@ -566,7 +757,7 @@ function AdminPage() {
         )}
 
         {isAdmin && (
-          <TabsContent value="data">
+          <TabsContent value="data" className="space-y-4">
             <div className="panel p-4">
               <p className="mb-3 text-sm text-muted-foreground">
                 All modules read from one shared database. Campaigns, markets, products and team
@@ -582,6 +773,84 @@ function AdminPage() {
                 ))}
               </ul>
             </div>
+
+            {isSuperuser && (
+              <div className="panel border-destructive/40 p-4">
+                <div className="flex items-start gap-3">
+                  <RotateCcw className="mt-0.5 size-5 text-destructive" />
+                  <div className="flex-1">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Superuser System Reset
+                    </h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Wipes all marketing, ad, social, web, lead, and team data back to 0 while
+                      keeping your superuser login and permissions intact.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="mt-3"
+                      onClick={() => {
+                        setResetConfirm("");
+                        setResetOpen(true);
+                      }}
+                    >
+                      <RotateCcw /> Reset All Data to 0
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <Dialog
+              open={resetOpen}
+              onOpenChange={(next) => {
+                setResetOpen(next);
+                if (!next) setResetConfirm("");
+              }}
+            >
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Reset all data to 0?</DialogTitle>
+                  <DialogDescription>
+                    This permanently clears all marketing, ad, social, web, lead, and team records.
+                    Your superuser login, permissions, roles and reference markets stay intact. This
+                    cannot be undone.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-1.5">
+                  <p className="text-xs text-muted-foreground">
+                    Type <span className="font-semibold text-foreground">RESET</span> to confirm.
+                  </p>
+                  <Input
+                    value={resetConfirm}
+                    onChange={(e) => setResetConfirm(e.target.value)}
+                    autoComplete="off"
+                    placeholder="RESET"
+                    aria-label="Type RESET to confirm"
+                  />
+                </div>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setResetOpen(false)}
+                    disabled={resetData.isPending}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={resetConfirm !== "RESET" || resetData.isPending}
+                    onClick={() => resetData.mutate()}
+                  >
+                    {resetData.isPending ? "Resetting…" : "Reset All Data to 0"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </TabsContent>
         )}
 

@@ -15,6 +15,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
+import { ensureConnectionRow } from "@/components/app/connection-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -238,7 +239,18 @@ export function MetaConnectDialog({ provider }: { provider: string }) {
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) {
+        if (next) {
+          // Clicking Configure auto-seeds Meta Business Suite into api_connections.
+          void ensureConnectionRow({
+            provider,
+            category: "Advertising",
+            description: "Facebook Pages, Instagram Business and Meta Ads from one Business app.",
+            modules: ["Google & Meta Ads", "Social Media", "CRM & Leads", "Executive Overview"],
+            sync_frequency: "Daily",
+          })
+            .then(() => qc.invalidateQueries({ queryKey: ["api_connections"] }))
+            .catch(() => undefined);
+        } else {
           // Never keep a typed token or a stale test result in memory once the
           // dialog is closed; reopening seeds from the saved row instead.
           setResult(null);

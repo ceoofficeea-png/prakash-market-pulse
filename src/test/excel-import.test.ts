@@ -7,6 +7,7 @@ import {
   mapCampaignRows,
   mapChannelRows,
   mapLeadRows,
+  mapSocialRows,
   mapWebRows,
 } from "@/lib/excel-import";
 import { canUploadExcel, type AppRole } from "@/lib/permissions";
@@ -163,5 +164,143 @@ describe("Excel row mapping", () => {
     const preflight = inspectSheets([{ name: "Notes", rows: [{ Note: "hello" }] }]);
     expect(preflight.ready).toBe(false);
     expect(preflight.readyCount).toBe(0);
+  });
+});
+
+describe("Workbook master sheet mapping", () => {
+  it("classifies the master workbook sheet names", () => {
+    expect(classifySheet("Google Campaign Monthly")).toBe("campaigns");
+    expect(classifySheet("Google Country")).toBe("campaigns");
+    expect(classifySheet("Meta Gender")).toBe("campaigns");
+    expect(classifySheet("Meta Age")).toBe("campaigns");
+    expect(classifySheet("Facebook Content")).toBe("social");
+    expect(classifySheet("Instagram Content")).toBe("social");
+    expect(classifySheet("Stories Content")).toBe("social");
+    expect(classifySheet("YouTube Content")).toBe("social");
+    expect(classifySheet("LinkedIn Monthly")).toBe("social");
+    expect(classifySheet("GA4 Landing Pages")).toBe("web");
+    expect(classifySheet("SEO Queries")).toBe("keywords");
+    expect(classifySheet("WhatsApp Campaign")).toBe("leads");
+    expect(classifySheet("Business Profile")).toBe("leads");
+  });
+
+  it("maps Google ad rows using sheet platform, month and campaign aliases", () => {
+    const { rows, skipped } = mapChannelRows(
+      [
+        {
+          "Campaign name": "Monsoon Pumps",
+          Month: "2026-02",
+          Country: "AE",
+          "Amount spent (AED)": 1000,
+          Impressions: 5000,
+          Clicks: 100,
+          "Messaging conversations started": 4,
+        },
+      ],
+      "Google Campaign Monthly",
+    );
+    expect(skipped).toBe(0);
+    expect(rows[0]).toMatchObject({
+      date: "2026-02-01",
+      campaign_code: "AUTO-MONSOONPUMPS",
+      country_code: "AE",
+      platform: "google_ads",
+      spend: 1000,
+      impressions: 5000,
+      clicks: 100,
+      conversions: 4,
+    });
+  });
+
+  it("maps campaign rows without a code and with Meta platform fallback", () => {
+    const { rows, skipped } = mapCampaignRows(
+      [{ Campaign: "Monsoon Pumps", Month: "2026-02", "Budget (USD)": 100 }],
+      "Meta Campaign Monthly",
+    );
+    expect(skipped).toBe(0);
+    expect(rows[0]).toMatchObject({
+      code: "AUTO-MONSOONPUMPS",
+      name: "Monsoon Pumps",
+      start_date: "2026-02-01",
+      end_date: "2026-02-28",
+      budget: 367.25,
+      platforms: ["meta_ads"],
+    });
+  });
+
+  it("maps social content rows using sheet platform and post aliases", () => {
+    const { rows, skipped } = mapSocialRows(
+      [
+        {
+          "Post ID": "p1",
+          Content: "Pump reel",
+          "Publish Time": "2026-02-10T09:30:00Z",
+          Impressions: 900,
+          Views: 500,
+          "Link clicks": 12,
+        },
+      ],
+      "YouTube Content",
+    );
+    expect(skipped).toBe(0);
+    expect(rows[0]).toMatchObject({
+      platform: "youtube",
+      content: "Pump reel",
+      published_at: "2026-02-10T09:30:00.000Z",
+      impressions: 900,
+      video_views: 500,
+      clicks: 12,
+    });
+  });
+});
+
+describe("USD to AED workbook conversion", () => {
+  it("converts USD headers, USD cell text and Currency columns; keeps AED values", () => {
+    const { rows } = mapChannelRows([
+      {
+        Date: "2026-02-10",
+        Campaign: "CMP-01",
+        Country: "AE",
+        Platform: "Google",
+        "Cost (USD)": 100,
+      },
+      {
+        Date: "2026-02-10",
+        Campaign: "CMP-01",
+        Country: "AE",
+        Platform: "Google",
+        "Spend USD": 50,
+      },
+      {
+        Date: "2026-02-10",
+        Campaign: "CMP-01",
+        Country: "AE",
+        Platform: "Google",
+        "Amount spent (AED)": 100,
+      },
+      {
+        Date: "2026-02-10",
+        Campaign: "CMP-01",
+        Country: "AE",
+        Platform: "Google",
+        "Reference AED": "USD 10",
+      },
+      {
+        Date: "2026-02-10",
+        Campaign: "CMP-01",
+        Country: "AE",
+        Platform: "Google",
+        Spend: 100,
+        Currency: "USD",
+      },
+      {
+        Date: "2026-02-10",
+        Campaign: "CMP-01",
+        Country: "AE",
+        Platform: "Google",
+        "Cost ($)": 10,
+      },
+    ]);
+    expect(rows.map((r) => r.spend)).toEqual([367.25, 183.625, 100, 36.725, 367.25, 36.725]);
   });
 });

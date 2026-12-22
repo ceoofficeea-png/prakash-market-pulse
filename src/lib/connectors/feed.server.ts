@@ -67,7 +67,11 @@ export async function readTelemetryFeed(
   const token = key?.trim();
   if (token) headers["authorization"] = `Bearer ${token}`;
 
-  const body = await fetchJson<unknown>(url.trim(), { headers, timeoutMs: 25_000 });
+  const body = await fetchJson<unknown>(url.trim(), {
+    headers,
+    timeoutMs: 25_000,
+    guarded: true,
+  });
   if (!isRecord(body)) {
     throw new ConnectorError("The telemetry feed did not return a JSON object.");
   }

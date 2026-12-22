@@ -99,12 +99,14 @@ function ModuleGuard({ children }: { children: ReactNode }) {
   const role = me.data?.role ?? "viewer";
   const modules = me.data?.modules ?? null;
   const canUploadExcel = me.data?.canUploadExcel === true;
+  const isSuperuser = me.data?.isSuperuser === true;
   const allowed = useMemo(() => {
+    if (isSuperuser) return MODULES.map((m) => m.id);
     const list = allowedModules(modules, role);
     // The ticketed Excel upload right opens Administration for that user.
     if (canUploadExcel && !list.includes("admin")) return [...list, "admin" as const];
     return list;
-  }, [modules, role, canUploadExcel]);
+  }, [modules, role, canUploadExcel, isSuperuser]);
 
   const current = moduleForPath(path);
   const blockedModule = current !== null && !allowed.includes(current) ? current : null;

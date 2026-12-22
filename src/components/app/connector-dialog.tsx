@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ensureConnectionRow } from "@/components/app/connection-actions";
 import {
   findConnector,
   type ConnectorDefinition,
@@ -242,7 +243,19 @@ export function ConnectorDialog({ definition }: { definition: ConnectorDefinitio
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) {
+        if (next) {
+          // Clicking Configure auto-seeds the provider into api_connections so
+          // credentials, test discovery and sync have a row to update.
+          void ensureConnectionRow({
+            provider: definition.provider,
+            category: definition.category,
+            description: definition.description,
+            modules: definition.modules,
+            sync_frequency: definition.defaultFrequency,
+          })
+            .then(() => qc.invalidateQueries({ queryKey: ["api_connections"] }))
+            .catch(() => undefined);
+        } else {
           setResult(null);
           setForm(emptyForm(definition));
           setRevealed({});

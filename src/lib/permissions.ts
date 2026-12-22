@@ -71,41 +71,6 @@ export function canUploadExcel(roles: AppRole[], canUploadFlag?: boolean): boole
   return canUploadFlag === true;
 }
 
-/** Managers may create viewer accounts; only administrators assign other roles. */
-export function canCreateManagedLogin(roles: AppRole[], requestedRole: AppRole): boolean {
-  return roles.includes("admin") || (roles.includes("manager") && requestedRole === "viewer");
-}
-
-/** Managers may remove only direct-report logins that hold no elevated role. */
-export function canDeleteManagedLogin(
-  roles: AppRole[],
-  isDirectReport: boolean,
-  targetRoles: AppRole[],
-): boolean {
-  if (roles.includes("admin")) return true;
-  return (
-    roles.includes("manager") &&
-    isDirectReport &&
-    !targetRoles.includes("admin") &&
-    !targetRoles.includes("manager")
-  );
-}
-
-/** A person cannot approve completion of their own task, regardless of role. */
-export function taskCompletionApproval(isOwnTask: boolean, isStaff: boolean): "pending" | "approved" {
-  return isOwnTask || !isStaff ? "pending" : "approved";
-}
-
-/** Review authority never includes the person whose task is being reviewed. */
-export function canDecideTaskCompletion(
-  roles: AppRole[],
-  isOwnTask: boolean,
-  isAssignedManager: boolean,
-): boolean {
-  if (isOwnTask) return false;
-  return roles.includes("admin") || roles.includes("manager") || isAssignedManager;
-}
-
 /* ---------- Module access ---------- */
 /**
  * Every top-level module a signed-in user can be given. Roles decide what a

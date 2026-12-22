@@ -3,6 +3,7 @@
  * Google OAuth refresh used by Ads, GA4 and YouTube analytics.
  */
 import type { ConnectorConfig } from "@/lib/connectors/types";
+import { fetchGuarded, OutboundUrlError } from "@/lib/connectors/url-guard.server";
 
 export class ConnectorError extends Error {
   readonly status: number | undefined;
@@ -53,6 +54,8 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   body?: unknown;
   timeoutMs?: number;
+  /** Apply the outbound host allowlist and validate each redirect hop. */
+  guarded?: boolean;
 }
 
 export async function fetchJson<T>(url: string, options: RequestOptions = {}): Promise<T> {
@@ -66,13 +69,15 @@ export async function fetchJson<T>(url: string, options: RequestOptions = {}): P
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    const init: RequestInit = {
       method: options.method ?? "GET",
       headers,
       ...(payload === undefined ? {} : { body: payload }),
       signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
-    });
+    };
+    response = options.guarded ? await fetchGuarded(url, init) : await fetch(url, init);
   } catch (err) {
+    if (err instanceof OutboundUrlError) throw new ConnectorError(err.message);
     throw new ConnectorError(
       `Could not reach ${host} (${
         err instanceof Error ? err.message : "network error"

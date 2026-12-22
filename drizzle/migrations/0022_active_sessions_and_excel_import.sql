@@ -58,7 +58,7 @@ begin
   if auth.uid() is null then
     raise exception 'Not authenticated';
   end if;
-  if auth.uid() <> _user_id and not public.has_role('admin', auth.uid()) then
+  if auth.uid() <> _user_id and not public.has_role(auth.uid(), 'admin'::public.app_role) then
     raise exception 'Not allowed to check this session';
   end if;
   return exists (
@@ -121,7 +121,7 @@ as $$
 declare
   ended integer;
 begin
-  if auth.uid() is null or not public.has_role('admin', auth.uid()) then
+  if auth.uid() is null or not public.has_role(auth.uid(), 'admin'::public.app_role) then
     raise exception 'Only administrators can end sessions';
   end if;
   update public.user_active_sessions
@@ -143,7 +143,7 @@ security definer
 set search_path = public
 as $$
   select auth.uid() is not null and (
-    public.has_role('admin', auth.uid())
+    public.has_role(auth.uid(), 'admin'::public.app_role)
     or exists (
       select 1
       from public.user_module_access a

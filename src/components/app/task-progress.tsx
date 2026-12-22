@@ -29,7 +29,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import type { TeamMember } from "@/lib/api";
-import { fmtDate, TASK_STATUSES } from "@/lib/format";
+import { fmtDate, isTaskDone, TASK_STATUSES } from "@/lib/format";
 import { updateMyTask } from "@/lib/team.functions";
 
 export type Task = Database["public"]["Tables"]["team_tasks"]["Row"];
@@ -242,7 +242,7 @@ export function TaskActivity({
   );
 }
 
-const isDone = (t: Task) => t.status === "Done";
+const isDone = (t: Task) => isTaskDone(t);
 const isOpen = (t: Task) => !isDone(t);
 
 /** The signed-in employee's own workload, with the update action on every task. */

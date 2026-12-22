@@ -31,9 +31,8 @@ export async function loadContext(): Promise<{
     supabaseAdmin.from("campaigns").select("*").order("start_date", { ascending: false }),
     supabaseAdmin.from("countries").select("*").order("name"),
   ]);
-  if (campaigns.error || countries.error) {
-    throw new Error("Connector setup could not be completed. Please try again later.");
-  }
+  if (campaigns.error) throw new Error(`campaigns: ${campaigns.error.message}`);
+  if (countries.error) throw new Error(`countries: ${countries.error.message}`);
   return { campaigns: campaigns.data ?? [], countries: countries.data ?? [] };
 }
 

@@ -8,15 +8,20 @@ export const fmtCompact = (n: number | null | undefined) =>
     ? "—"
     : new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
-export const fmtUsd = (n: number | null | undefined, compact = false) =>
+export const CURRENCY = "AED";
+
+export const fmtAed = (n: number | null | undefined, compact = false) =>
   n == null || Number.isNaN(n)
     ? "—"
-    : new Intl.NumberFormat("en-US", {
+    : new Intl.NumberFormat("en-AE", {
         style: "currency",
-        currency: "USD",
+        currency: CURRENCY,
         notation: compact ? "compact" : "standard",
         maximumFractionDigits: compact ? 1 : n < 100 ? 2 : 0,
       }).format(n);
+
+/** Kept as an alias so older imports keep working. Formats in AED. */
+export const fmtUsd = fmtAed;
 
 export const fmtPct = (n: number | null | undefined, digits = 1) =>
   n == null || Number.isNaN(n) || !Number.isFinite(n) ? "—" : `${(n * 100).toFixed(digits)}%`;
@@ -151,6 +156,21 @@ export const CAMPAIGN_NEXT_STATUS: Record<string, (typeof CAMPAIGN_STATUSES)[num
   Pause: "Completed",
 };
 export const TASK_STATUSES = ["To Do", "In Progress", "Blocked", "Done"] as const;
+
+/**
+ * A task counts as done only when it is Done and not waiting for approval
+ * (or rejected). A pending completion request is still open work.
+ */
+export function isTaskDone(task: {
+  status: string;
+  approval_status?: string | null | undefined;
+}): boolean {
+  return (
+    task.status === "Done" &&
+    task.approval_status !== "pending" &&
+    task.approval_status !== "rejected"
+  );
+}
 
 export const CHART_COLORS = [
   "var(--chart-1)",

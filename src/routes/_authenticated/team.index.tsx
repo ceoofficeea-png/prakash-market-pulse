@@ -7,10 +7,7 @@ import { KpiCard } from "@/components/app/kpi-card";
 import { DemoNote, KpiGrid, PageHeader } from "@/components/app/page";
 import { StatusBadge } from "@/components/app/status-badge";
 import { MyTasksPanel } from "@/components/app/task-progress";
-import {
-  AssignTaskDialog,
-  RemoveTeammateDialog,
-} from "@/components/app/team-actions";
+import { AssignTaskDialog, RemoveTeammateDialog } from "@/components/app/team-actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -21,7 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCurrentUser, useKpis, useLookups, useTasks } from "@/lib/api";
-import { fmtNum, fmtPct, initials, safeDiv } from "@/lib/format";
+import { fmtNum, fmtPct, initials, isTaskDone, safeDiv } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
@@ -67,18 +64,16 @@ function TeamPage() {
         .filter((m) => unit === "all" || m.team === unit)
         .map((m) => {
           const ts = (tasks.data ?? []).filter((t) => t.member_id === m.id);
-          const open = ts.filter((t) => t.status !== "Done");
+          const open = ts.filter((t) => !isTaskDone(t));
           const k = (kpis.data ?? []).find((x) => x.member_id === m.id && x.month === latest);
           const hours =
             open.reduce((a, t) => a + Number(t.hours_logged), 0) +
             ts
-              .filter(
-                (t) => t.status === "Done" && t.completed_at && t.completed_at >= today.slice(0, 7),
-              )
+              .filter((t) => isTaskDone(t) && t.completed_at && t.completed_at >= today.slice(0, 7))
               .reduce((a, t) => a + Number(t.hours_logged), 0);
           return {
             ...m,
-            done: ts.filter((t) => t.status === "Done").length,
+            done: ts.filter((t) => isTaskDone(t)).length,
             open: open.length,
             overdue: open.filter((t) => t.due_date < today).length,
             blocked: open.filter((t) => t.status === "Blocked").length,

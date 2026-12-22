@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database } from "@/integrations/supabase/types";
 import {
+  campaignCodeForName,
   classifySheet,
   mapCampaignRows,
   mapChannelRows,
@@ -32,7 +33,7 @@ async function insertChunks<T>(
 ): Promise<void> {
   for (const part of chunk(rows)) {
     const { error } = await client.from(table).insert(part as never);
-    if (error) throw new Error("One or more workbook rows could not be saved. Check the file and try again.");
+    if (error) throw new Error(`${table}: ${error.message}`);
   }
 }
 
@@ -58,14 +59,14 @@ export async function importMarketingWorkbook(sheets: RawSheet[]): Promise<Impor
   for (const sheet of sheets) {
     const category = classifySheet(sheet.name);
     if (category === "campaigns") {
-      const campaigns = mapCampaignRows(sheet.rows);
-      const channels = mapChannelRows(sheet.rows);
+      const campaigns = mapCampaignRows(sheet.rows, sheet.name);
+      const channels = mapChannelRows(sheet.rows, sheet.name);
       campaignRows.push(...campaigns.rows);
       channelRows.push(...channels.rows);
       skipped.campaigns += campaigns.skipped;
       skipped.channel_daily_metrics += channels.skipped;
     } else if (category === "social") {
-      const mapped = mapSocialRows(sheet.rows);
+      const mapped = mapSocialRows(sheet.rows, sheet.name);
       socialRows.push(...mapped.rows);
       skipped.social_posts += mapped.skipped;
     } else if (category === "web") {
@@ -89,9 +90,9 @@ export async function importMarketingWorkbook(sheets: RawSheet[]): Promise<Impor
     admin.from("campaigns").select("id, code"),
     admin.from("social_accounts").select("id, platform"),
   ]);
-  if (countriesRes.error || campaignsRes.error || accountsRes.error) {
-    throw new Error("Workbook reference data could not be loaded. Please try again later.");
-  }
+  if (countriesRes.error) throw new Error(countriesRes.error.message);
+  if (campaignsRes.error) throw new Error(campaignsRes.error.message);
+  if (accountsRes.error) throw new Error(accountsRes.error.message);
 
   const countryCodes = new Set((countriesRes.data ?? []).map((c) => c.code.toUpperCase()));
   const campaignIdByCode = new Map<string, number>();
@@ -115,18 +116,20 @@ export async function importMarketingWorkbook(sheets: RawSheet[]): Promise<Impor
   // Campaigns upsert on their unique code, so a re-import updates them.
   for (const part of chunk(campaignRows)) {
     const { error } = await admin.from("campaigns").upsert(part, { onConflict: "code" });
-    if (error) throw new Error("Campaign data could not be imported. Check the workbook and try again.");
+    if (error) throw new Error(`campaigns: ${error.message}`);
     counts.campaigns += part.length;
   }
   if (counts.campaigns > 0) {
     const { data: fresh, error } = await admin.from("campaigns").select("id, code");
-    if (error) throw new Error("Imported campaign data could not be verified. Please try again later.");
+    if (error) throw new Error(error.message);
     for (const c of fresh ?? []) campaignIdByCode.set(c.code.trim().toUpperCase(), Number(c.id));
   }
 
   const validChannels = [];
   for (const row of channelRows) {
-    const campaignId = campaignIdByCode.get(row.campaign_code.toUpperCase());
+    const rawKey = row.campaign_code.toUpperCase();
+    const campaignId =
+      campaignIdByCode.get(rawKey) ?? campaignIdByCode.get(campaignCodeForName(row.campaign_code));
     if (!campaignId || !countryCodes.has(row.country_code)) {
       skipped.channel_daily_metrics += 1;
       continue;

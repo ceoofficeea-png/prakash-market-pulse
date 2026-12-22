@@ -93,7 +93,7 @@ async function graphGet<T>(
 /* ------------------------------------------------------------- credentials */
 
 export interface MetaCredential {
-  id: string;
+  id: number;
   accessToken: string;
   adAccountId: string;
   pageId: string | null;
@@ -200,10 +200,20 @@ async function detectMissingCredentialColumns(): Promise<string[]> {
   return missing;
 }
 
-/** `act_123` from `123`, `act_123`, ` act_123 ` … */
+/** Meta Page and Instagram object IDs are numeric only. */
+const META_OBJECT_ID = /^\d{5,30}$/;
+
+/** Return the trimmed numeric ID, or null when the value is not a safe ID. */
+export function validMetaObjectId(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return META_OBJECT_ID.test(trimmed) ? trimmed : null;
+}
+
+/** `act_123` from `123`, `act_123`, ` act_123 ` … Empty when not numeric. */
 export function normaliseAdAccountId(value: string): string {
-  const digits = value.trim().replace(/^act_/i, "").replace(/\D/g, "");
-  return digits ? `act_${digits}` : "";
+  const digits = value.trim().replace(/^act_/i, "");
+  if (!META_OBJECT_ID.test(digits.replace(/\D/g, "")) || /\D/.test(digits)) return "";
+  return `act_${digits}`;
 }
 
 function activeCredential(row: CredentialRow | null): MetaCredential | null {
@@ -212,9 +222,11 @@ function activeCredential(row: CredentialRow | null): MetaCredential | null {
   return {
     id: row.id,
     accessToken,
+    // Saved IDs are validated again on every read: a credential row edited by
+    // hand cannot point the Graph API calls at an unexpected object path.
     adAccountId: normaliseAdAccountId(row.ad_account_id ?? ""),
-    pageId: row.page_id?.trim() || null,
-    instagramAccountId: row.instagram_account_id?.trim() || null,
+    pageId: validMetaObjectId(row.page_id),
+    instagramAccountId: validMetaObjectId(row.instagram_account_id),
     syncFrequency: row.sync_frequency?.trim() || "Daily",
   };
 }
@@ -236,7 +248,7 @@ export interface SaveCredentialInput {
  * have and returning their names so the UI can report exactly what is missing.
  * A missing required column is an explicit error, never a silent partial save.
  */
-async function writeCredentialRow(payload: CredentialInsert, id: string | null): Promise<string[]> {
+async function writeCredentialRow(payload: CredentialInsert, id: number | null): Promise<string[]> {
   const write = async (value: Record<string, unknown>) =>
     id === null
       ? await supabaseAdmin.from("api_credentials").insert(value as CredentialInsert)
@@ -1313,9 +1325,8 @@ async function loadContext(): Promise<{
     supabaseAdmin.from("campaigns").select("*").order("start_date", { ascending: false }),
     supabaseAdmin.from("countries").select("*").order("name"),
   ]);
-  if (campaigns.error || countries.error) {
-    throw new Error("Meta sync could not be completed. Please try again later.");
-  }
+  if (campaigns.error) throw new Error(`campaigns: ${campaigns.error.message}`);
+  if (countries.error) throw new Error(`countries: ${countries.error.message}`);
   return { campaigns: campaigns.data ?? [], countries: countries.data ?? [] };
 }
 
@@ -1376,15 +1387,33 @@ export async function testMetaConnectionInternal(input: MetaTestInput): Promise<
   const { pages, warning } = await loadPages(token);
   if (warning) warnings.push(warning);
 
+  const rawPageId = input.pageId?.trim();
+  if (rawPageId && !validMetaObjectId(rawPageId)) {
+    return {
+      ok: false,
+      error: "Facebook Page ID must be the numeric Page ID Meta shows, with no other characters.",
+      saved: false,
+    };
+  }
+  const rawInstagramId = input.instagramAccountId?.trim();
+  if (rawInstagramId && !validMetaObjectId(rawInstagramId)) {
+    return {
+      ok: false,
+      error: "Instagram Account ID must be the numeric ID Meta shows, with no other characters.",
+      saved: false,
+    };
+  }
+
   let pageList = pages;
-  const explicitPageId = input.pageId?.trim();
+  const explicitPageId = validMetaObjectId(rawPageId) ?? validMetaObjectId(saved?.page_id);
   if (explicitPageId && !pages.some((page) => page.id === explicitPageId)) {
     const single = await loadPageById(explicitPageId, token);
     if (single) pageList = [single, ...pages];
     else warnings.push(`Page ${explicitPageId} could not be read with this token.`);
   }
 
-  const explicitInstagramId = input.instagramAccountId?.trim();
+  const explicitInstagramId =
+    validMetaObjectId(rawInstagramId) ?? validMetaObjectId(saved?.instagram_account_id);
   const instagram: { id: string; username: string | null; followers: number }[] = [];
   for (const page of pageList) {
     if (page.instagram) instagram.push(page.instagram);
@@ -1511,8 +1540,8 @@ export async function testMetaConnectionInternal(input: MetaTestInput): Promise<
   const missingColumns = await saveCredential({
     accessToken: token,
     adAccountId,
-    pageId: explicitPageId || saved?.page_id || primaryPage?.id || null,
-    instagramAccountId: explicitInstagramId || saved?.instagram_account_id || igTarget?.id || null,
+    pageId: explicitPageId ?? validMetaObjectId(primaryPage?.id) ?? null,
+    instagramAccountId: explicitInstagramId ?? validMetaObjectId(igTarget?.id) ?? null,
     syncFrequency,
     testStatus: "valid",
     testMessage: warnings.length ? warnings.join(" · ") : null,
@@ -1744,7 +1773,7 @@ export async function getMetaConnectionStateInternal(): Promise<MetaConnectionSt
   let row: CredentialRow | null;
   try {
     row = await readMetaCredential();
-  } catch {
+  } catch (err) {
     return {
       configured: false,
       testStatus: null,
@@ -1756,7 +1785,7 @@ export async function getMetaConnectionStateInternal(): Promise<MetaConnectionSt
       instagramAccountId: "",
       syncFrequency: "Daily",
       missingColumns: [],
-      error: "Could not read the saved Meta connection. Please try again later.",
+      error: err instanceof Error ? err.message : "Could not read the saved Meta credentials.",
     };
   }
 
