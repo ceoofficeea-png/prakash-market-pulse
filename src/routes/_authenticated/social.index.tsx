@@ -36,7 +36,7 @@ function SocialPage() {
       <PageHeader
         eyebrow="02 · Social Media Management"
         title="Social media"
-        description="Organic audience, engagement and publishing across Facebook, Instagram, LinkedIn, YouTube, X, Snapchat and TikTok."
+        description="Organic audience, engagement and publishing across Facebook, Instagram, LinkedIn, YouTube, X, Snapchat, TikTok and Google Business Profile."
         filters={["date", "country"]}
       />
 

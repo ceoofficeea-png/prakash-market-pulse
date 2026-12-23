@@ -15,7 +15,7 @@ import {
 import { ConnectorActions } from "@/components/app/connector-dialog";
 import { findConnector } from "@/lib/connectors/registry";
 import { DataTable } from "@/components/app/data-table";
-import { ExcelImportPanel } from "@/components/app/excel-import";
+import { ExcelImportPanel, WorkbookRowsViewer } from "@/components/app/excel-import";
 import { KpiCard } from "@/components/app/kpi-card";
 import { MetaConnectorActions } from "@/components/app/meta-connector";
 import { ModuleAccessDialog } from "@/components/app/module-access";
@@ -186,6 +186,10 @@ const TABLES = [
   ["ai_insights", "AI recommendations"],
   ["reports", "Report schedules"],
   ["api_connections", "Integrations"],
+  [
+    "workbook_imports / workbook_import_rows",
+    "Full imported workbook data by sheet and API-style fields",
+  ],
 ];
 
 function AdminPage() {
@@ -359,7 +363,9 @@ function AdminPage() {
           <KpiCard label="Users" value={String(users.data?.length ?? 0)} icon={Users} />
           <KpiCard
             label="Administrators"
-            value={String(users.data?.filter((u) => u.role === "admin").length ?? 0)}
+            value={String(
+              users.data?.filter((u) => u.role === "admin" || u.role === "superuser").length ?? 0,
+            )}
             icon={ShieldCheck}
           />
           <KpiCard
@@ -566,11 +572,11 @@ function AdminPage() {
                   cell: (r) => (
                     <div className="flex items-center gap-2">
                       <span className="whitespace-nowrap text-xs text-muted-foreground">
-                        {r.role === "admin" || !r.modules
+                        {r.role === "admin" || r.role === "superuser" || !r.modules
                           ? "All modules"
                           : `${r.modules.length} of ${GRANTABLE_MODULES.length}`}
                       </span>
-                      {r.canUploadExcel && r.role !== "admin" && (
+                      {r.canUploadExcel && r.role !== "admin" && r.role !== "superuser" && (
                         <Badge variant="info" className="rounded-full text-[10px]">
                           Excel upload
                         </Badge>
@@ -862,6 +868,7 @@ function AdminPage() {
               access.
             </p>
             <ExcelImportPanel />
+            <WorkbookRowsViewer />
           </TabsContent>
         )}
       </Tabs>

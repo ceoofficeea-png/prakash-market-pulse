@@ -29,9 +29,10 @@ export async function requireRole(
   message: string,
 ): Promise<void> {
   const held = await callerRoles(supabase, userId);
+  if (held.includes("superuser")) return;
   if (held.some((r) => roles.includes(r))) return;
   // A superuser always holds administrator-level access (read live storage).
-  if (roles.includes("admin")) {
+  if (roles.includes("admin") || roles.includes("superuser")) {
     const admin = await adminClient();
     const { data: superuser } = await admin.rpc("current_is_superuser", {
       _user_id: userId,
@@ -56,7 +57,7 @@ export async function setUserRole(userId: string, role: AppRole): Promise<void> 
     .eq("user_id", userId);
   if (readErr) throw new Error(readErr.message);
 
-  if (role !== "admin" && (current ?? []).some((r) => r.role === "admin")) {
+  if (role !== "admin" && role !== "superuser" && (current ?? []).some((r) => r.role === "admin")) {
     const { count, error } = await admin
       .from("user_roles")
       .select("user_id", { count: "exact", head: true })
@@ -70,6 +71,13 @@ export async function setUserRole(userId: string, role: AppRole): Promise<void> 
   if (delErr) throw new Error(delErr.message);
   const { error: insErr } = await admin.from("user_roles").insert({ user_id: userId, role });
   if (insErr) throw new Error(insErr.message);
+
+  // Keep live superuser storage in step with the selected role.
+  const { data: authUser } = await admin.auth.admin.getUserById(userId);
+  const prevMeta = authUser.user?.app_metadata ?? {};
+  await admin.auth.admin.updateUserById(userId, {
+    app_metadata: { ...prevMeta, is_superuser: role === "superuser" },
+  });
 }
 
 /**

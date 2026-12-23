@@ -3,12 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   classifySheet,
   countryCode,
+  detectHeaderRow,
   inspectSheets,
+  mapBusinessProfileRows,
   mapCampaignRows,
   mapChannelRows,
+  mapCompetitorRows,
   mapLeadRows,
+  mapSeoDailyRows,
+  mapSeoQueryRows,
   mapSocialRows,
   mapWebRows,
+  normalizeWorkbookRow,
 } from "@/lib/excel-import";
 import { canUploadExcel, type AppRole } from "@/lib/permissions";
 
@@ -155,7 +161,7 @@ describe("Excel row mapping", () => {
       { name: "Notes", rows: [{ Note: "hello" }] },
     ]);
     expect(preflight.ready).toBe(true);
-    expect(preflight.readyCount).toBe(1);
+    expect(preflight.readyCount).toBe(2);
     expect(preflight.warnings.some((w) => w.includes("Notes"))).toBe(true);
     expect(preflight.warnings.some((w) => w.includes("Search Keywords"))).toBe(true);
   });
@@ -182,6 +188,211 @@ describe("Workbook master sheet mapping", () => {
     expect(classifySheet("SEO Queries")).toBe("keywords");
     expect(classifySheet("WhatsApp Campaign")).toBe("leads");
     expect(classifySheet("Business Profile")).toBe("leads");
+    expect(classifySheet("LinkedIn competitors")).toBe("competitors");
+    expect(classifySheet("Expenses")).toBe("summary");
+    expect(classifySheet("Monthly master")).toBe("summary");
+    expect(classifySheet("Boost billing")).toBe("summary");
+  });
+
+  it("recognises every sheet in the attached master workbook", () => {
+    const sheets = [
+      "Expenses",
+      "Monthly master",
+      "Boost billing",
+      "Google monthly",
+      "Meta monthly",
+      "Google campaigns",
+      "Google campaign types",
+      "Google countries",
+      "Meta campaigns",
+      "Meta countries",
+      "Meta platforms",
+      "Meta gender",
+      "Meta age",
+      "Meta objectives",
+      "Google ad types",
+      "Google asset groups",
+      "Google conversion actions",
+      "Facebook content types",
+      "Facebook content",
+      "Instagram content types",
+      "Instagram content",
+      "Stories content types",
+      "Stories content",
+      "YouTube content",
+      "YouTube geography",
+      "YouTube traffic",
+      "YouTube formats",
+      "GA4 channels",
+      "GA4 sources",
+      "GA4 acquisition",
+      "GA4 pages",
+      "GA4 age gender",
+      "GA4 countries",
+      "GA4 events",
+      "GA4 landing",
+      "SEO Chart",
+      "SEO Queries",
+      "SEO Pages",
+      "SEO Countries",
+      "SEO Devices",
+      "SEO Search appearance",
+      "SEO Filters",
+      "Business profiles",
+      "WhatsApp campaigns",
+      "LinkedIn monthly",
+      "LinkedIn competitors",
+    ];
+    expect(sheets.filter((name) => classifySheet(name) === "unknown")).toEqual([]);
+  });
+
+  it("maps month names, abbreviated headers and aggregate sheets", () => {
+    const monthly = mapChannelRows(
+      [
+        {
+          Month: "Jan",
+          "Spend AED": 13843.24,
+          Impressions: 975932,
+          Clicks: 17788,
+          Conversions: 5397,
+          "Conversion value": 26715.08,
+        },
+      ],
+      "Google monthly",
+    );
+    expect(monthly.rows[0]).toMatchObject({
+      date: "2026-01-01",
+      campaign_code: "AUTO-GOOGLEMONTHLY",
+      platform: "google_ads",
+      spend: 13843.24,
+      impressions: 975932,
+      clicks: 17788,
+      conversions: 5397,
+      revenue: 26715.08,
+    });
+
+    const countries = mapChannelRows(
+      [{ "Matched location": "United Arab Emirates", Cost: 100, "Impr.": 500, Clicks: 20 }],
+      "Google countries",
+    );
+    expect(countries.rows[0]).toMatchObject({
+      campaign_code: "AUTO-GOOGLECOUNTRIES",
+      country_code: "AE",
+      platform: "google_ads",
+      spend: 100,
+      impressions: 500,
+    });
+
+    const meta = mapChannelRows(
+      [
+        {
+          Month: "Feb",
+          "Amount spent (AED)": 8394.74,
+          Impressions: 5375578,
+          "Clicks (all)": 13665,
+          "Link clicks": 7113,
+          "Messaging conversations started": 412,
+        },
+      ],
+      "Meta monthly",
+    );
+    expect(meta.rows[0]).toMatchObject({
+      date: "2026-02-01",
+      campaign_code: "AUTO-METAMONTHLY",
+      platform: "meta_ads",
+      spend: 8394.74,
+      clicks: 13665,
+      conversions: 412,
+    });
+  });
+
+  it("maps GA4 aggregate pages and YouTube rows, and reads SEO sheets", () => {
+    const pages = mapWebRows(
+      [
+        {
+          "Page path and screen class": "/products",
+          Views: 39715,
+          "Active users": 17727,
+          "New users": 5000,
+          "Key events": 20880,
+          "Average online active user engagement time": 32.87,
+        },
+      ],
+      "GA4 pages",
+    );
+    expect(pages.rows[0]).toMatchObject({
+      country_code: "AE",
+      source: "/products",
+      pageviews: 39715,
+      users: 17727,
+      new_users: 5000,
+      conversions: 20880,
+    });
+
+    const social = mapSocialRows(
+      [
+        {
+          Content: "Total",
+          "Video title": "",
+          Views: 130408,
+        },
+        {
+          Content: "abc123",
+          "Video title": "Sharjah pump reel",
+          "Video publish time": "Apr 13, 2026",
+          Views: 1638,
+          Likes: 27,
+          "Comments added": 5,
+        },
+        {
+          Content: "no-date-id",
+          "Video title": "Short video",
+          Views: 100,
+        },
+      ],
+      "YouTube content",
+    );
+    expect(social.skipped).toBe(1);
+    expect(social.rows[0]).toMatchObject({
+      platform: "youtube",
+      content: "Sharjah pump reel",
+      video_views: 1638,
+      likes: 27,
+      comments: 5,
+    });
+    expect(social.rows[1]).toMatchObject({ platform: "youtube", content: "Short video" });
+
+    const queries = mapSeoQueryRows([
+      { "Top queries": "prakash pump", Clicks: 1485, Impressions: 5404, Position: 1.23 },
+    ]);
+    expect(queries.rows[0]).toMatchObject({
+      keyword: "prakash pump",
+      clicks: 1485,
+      impressions: 5404,
+      position: 1.23,
+    });
+    const daily = mapSeoDailyRows([
+      { Date: "2026-01-01", Clicks: 48, Impressions: 1954, Position: 9.6 },
+    ]);
+    expect(daily.rows[0]).toEqual({
+      date: "2026-01-01",
+      clicks: 48,
+      impressions: 1954,
+      position: 9.6,
+    });
+  });
+
+  it("normalises API-style workbook rows and skips title rows", () => {
+    expect(normalizeWorkbookRow({ "Campaign name": "Oman", "Spend USD": 100 })).toMatchObject({
+      campaign_name: "Oman",
+      spend_aed: 367.25,
+    });
+    const matrix = [
+      ["PRAKASH PUMP | MARKETING INVESTMENT", "PRAKASH PUMP | MARKETING INVESTMENT"],
+      ["Expense", "Category", "Currency", "Total AED"],
+      ["Google Ads", "Paid advertising", "AED", 146762.78],
+    ];
+    expect(detectHeaderRow(matrix)).toBe(1);
   });
 
   it("maps Google ad rows using sheet platform, month and campaign aliases", () => {
@@ -302,5 +513,48 @@ describe("USD to AED workbook conversion", () => {
       },
     ]);
     expect(rows.map((r) => r.spend)).toEqual([367.25, 183.625, 100, 36.725, 367.25, 36.725]);
+  });
+});
+
+describe("Business profile and competitor mapping", () => {
+  it("maps business profile rows with views, calls and clicks", () => {
+    const { rows, skipped } = mapBusinessProfileRows([
+      {
+        "Business name": "Prakash Pump Sharjah",
+        "Profile views": 1200,
+        "Search views": 800,
+        "Maps views": 400,
+        Calls: 30,
+        Directions: 15,
+        "Website clicks": 25,
+      },
+      { "Business name": "" },
+    ]);
+    expect(skipped).toBe(1);
+    expect(rows[0]).toEqual({
+      name: "Prakash Pump Sharjah",
+      profile_views: 1200,
+      search_views: 800,
+      maps_views: 400,
+      calls: 30,
+      directions: 15,
+      website_clicks: 25,
+    });
+  });
+
+  it("maps competitor rows with followers, reactions and posts", () => {
+    const { rows, skipped } = mapCompetitorRows([
+      { Name: "Rival Pump", Followers: 5000, Reactions: 120, Posts: 8 },
+      { Name: "" },
+    ]);
+    expect(skipped).toBe(1);
+    expect(rows[0]).toEqual({
+      name: "Rival Pump",
+      followers: 5000,
+      new_followers: 0,
+      posts: 8,
+      reactions: 120,
+      comments: 0,
+    });
   });
 });

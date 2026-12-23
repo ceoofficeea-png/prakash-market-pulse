@@ -7,9 +7,10 @@ type InsertOf<T extends keyof Tables> = Tables[T]["Insert"];
 export type RawRow = Record<string, unknown>;
 export type RawSheet = { name: string; rows: RawRow[] };
 
-export type SheetCategory = "campaigns" | "social" | "web" | "keywords" | "leads" | "unknown";
+export type SheetCategory =
+  "campaigns" | "social" | "web" | "keywords" | "leads" | "summary" | "competitors" | "unknown";
 
-/** The five workbook areas the inspector reports. */
+/** Every workbook area the inspector reports. All recognised rows are stored. */
 export const SHEET_CATEGORIES: {
   id: Exclude<SheetCategory, "unknown">;
   label: string;
@@ -18,32 +19,44 @@ export const SHEET_CATEGORIES: {
 }[] = [
   {
     id: "campaigns",
-    label: "Paid Campaigns (Google & Meta Ads)",
-    target: "campaigns + channel_daily_metrics",
+    label: "Paid Campaigns & Ad Analytics (Google / Meta)",
+    target: "campaigns + channel_daily_metrics + workbook rows",
     imported: true,
   },
   {
     id: "social",
-    label: "Social Media Posts (FB, Instagram, YouTube)",
-    target: "social_posts",
+    label: "Social Media & YouTube Analytics",
+    target: "social_posts + workbook rows",
     imported: true,
   },
   {
     id: "web",
     label: "GA4 Web Traffic & Landing Pages",
-    target: "web_daily_metrics",
+    target: "web_daily_metrics + workbook rows",
     imported: true,
   },
   {
     id: "keywords",
-    label: "Search Keywords (GSC)",
-    target: "seo_keywords",
-    imported: false,
+    label: "Search Keywords & SEO (GSC)",
+    target: "seo_keywords + seo_search_daily + workbook rows",
+    imported: true,
   },
   {
     id: "leads",
-    label: "CRM Leads / Inquiries",
-    target: "leads",
+    label: "WhatsApp Campaigns & Business Profiles",
+    target: "leads + workbook rows",
+    imported: true,
+  },
+  {
+    id: "summary",
+    label: "Expenses, Monthly Master & Boost Billing",
+    target: "workbook rows",
+    imported: true,
+  },
+  {
+    id: "competitors",
+    label: "LinkedIn Competitor Benchmarks",
+    target: "workbook rows + competitor insights",
     imported: true,
   },
 ];
@@ -51,24 +64,18 @@ export const SHEET_CATEGORIES: {
 export const categoryLabel = (id: SheetCategory) =>
   SHEET_CATEGORIES.find((c) => c.id === id)?.label ?? "Unrecognised sheet";
 
-/** Guess what a sheet holds from its name. Keywords are checked before web. */
+/** Guess what a sheet holds from its name. All master workbook sheets match. */
 export function classifySheet(name: string): SheetCategory {
   if (/(seo|gsc|keyword|queries|search)/i.test(name)) return "keywords";
-  if (/whatsapp\s*campaign/i.test(name)) return "leads";
+  if (/linkedin\s*competitor/i.test(name)) return "competitors";
+  if (/(expenses|monthly\s*master|boost\s*billing)/i.test(name)) return "summary";
+  if (/(whatsapp\s*campaign|inquir|enquir|lead|crm|business\s*profile)/i.test(name)) return "leads";
+  if (/(facebook|instagram|stories|youtube|linkedin|social|content)/i.test(name)) return "social";
   if (
-    /(facebook\s*content|instagram\s*content|stories\s*content|youtube\s*content|linkedin\s*monthly|social)/i.test(
-      name,
-    )
-  )
-    return "social";
-  if (
-    /(google\s*(campaign|monthly|countr|type)|meta\s*(campaign|monthly|countr|plat|gender|age)|campaign|\bads\b)/i.test(
-      name,
-    )
+    /(google|meta|campaign|adwords|\bads\b|asset\s*group|conversion\s*action|ad\s*type)/i.test(name)
   )
     return "campaigns";
   if (/(ga4|web|traffic|landing|pages|acquisition|analytics)/i.test(name)) return "web";
-  if (/(whatsapp\s*campaign|inquir|enquir|lead|crm|business\s*profile)/i.test(name)) return "leads";
   return "unknown";
 }
 
@@ -170,6 +177,28 @@ function seconds(value: unknown): number {
   return Math.round(number(value));
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+function monthStart(value: unknown): string | null {
+  const s = text(value);
+  const hit = s.match(/^([A-Za-z]{3,9})(?:[\s-]+(\d{4}))?$/);
+  if (!hit?.[1]) return null;
+  const token = hit[1].toLowerCase().slice(0, 3);
+  const idx = MONTHS.indexOf(token);
+  if (idx < 0) return null;
+  const year = Number(hit[2]) || new Date().getFullYear();
+  return `${year}-${String(idx + 1).padStart(2, "0")}-01`;
+}
+
+/** Date used for aggregate sheets that have no date or month column. */
+export function aggregateDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function aggregateDateTime(): string {
+  return new Date().toISOString();
+}
+
 function isoDate(value: unknown): string | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
@@ -181,6 +210,8 @@ function isoDate(value: unknown): string | null {
   }
   const s = text(value);
   if (!s) return null;
+  const byMonth = monthStart(s);
+  if (byMonth) return byMonth;
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
@@ -195,6 +226,8 @@ function isoDateTime(value: unknown): string | null {
   }
   const s = text(value);
   if (!s) return null;
+  const byMonth = monthStart(s);
+  if (byMonth) return `${byMonth}T00:00:00.000Z`;
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
@@ -290,6 +323,84 @@ function socialPlatformForSheet(name: string): string {
   return "";
 }
 
+/** Platform provider and dataset name stored on every imported workbook row. */
+export function workbookMeta(name: string): { provider: string; dataset: string } {
+  const s = name.toLowerCase();
+  const dataset = s.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  if (/^ga4/.test(s)) return { provider: "google_analytics_4", dataset };
+  if (/^seo/.test(s)) return { provider: "google_search_console", dataset };
+  if (/^google/.test(s)) return { provider: "google_ads", dataset };
+  if (/^meta/.test(s)) return { provider: "meta_ads", dataset };
+  if (/facebook/.test(s)) return { provider: "facebook", dataset };
+  if (/instagram|stories/.test(s)) return { provider: "instagram", dataset };
+  if (/youtube/.test(s)) return { provider: "youtube", dataset };
+  if (/linkedin\s*competitor/.test(s)) return { provider: "linkedin_competitors", dataset };
+  if (/linkedin/.test(s)) return { provider: "linkedin", dataset };
+  if (/whatsapp/.test(s)) return { provider: "whatsapp_business", dataset };
+  if (/business\s*profile/.test(s)) return { provider: "google_business_profile", dataset };
+  if (/expenses|monthly\s*master|boost\s*billing/.test(s)) return { provider: "finance", dataset };
+  return { provider: "workbook", dataset };
+}
+
+const API_KEY_ALIASES: Record<string, string> = {
+  month: "period_month",
+  date: "date",
+  spendaed: "spend_aed",
+  amountspentaed: "spend_aed",
+  googlespendaed: "spend_aed",
+  metaspendaed: "spend_aed",
+  cost: "cost_aed",
+  costusd: "cost_aed",
+  spendusd: "spend_aed",
+  budgetusd: "budget_aed",
+  referenceaed: "reference_aed",
+  impr: "impressions",
+  impressions: "impressions",
+  clicks: "clicks",
+  allclicks: "clicks",
+  clicksall: "clicks",
+  linkclicks: "link_clicks",
+  conversions: "conversions",
+  convvalue: "conversion_value_aed",
+  conversionvalue: "conversion_value_aed",
+  leads: "leads",
+  messages: "messages",
+  callsplaced: "calls_placed",
+  videoplays: "video_plays",
+  postengagements: "post_engagements",
+  campaign: "campaign_name",
+  campaignname: "campaign_name",
+  matchedlocation: "country",
+  geography: "country",
+  totalusers: "users",
+  activeusers: "active_users",
+  newusers: "new_users",
+  keyevents: "conversions",
+  topqueries: "query",
+  toppages: "page",
+  campaignname_1: "campaign_name",
+};
+
+/** Convert a sheet row into API-style snake_case keys, with money in AED. */
+export function normalizeWorkbookRow(row: RawRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    const nk = normKey(key);
+    if (!nk) continue;
+    const apiKey = API_KEY_ALIASES[nk] ?? nk.replace(/^_|_$/g, "");
+    if (value === null || value === undefined || value === "") {
+      out[apiKey] = null;
+      continue;
+    }
+    if (/(spend|cost|budget|value|revenue|billed|amount)/.test(nk) && typeof value !== "object") {
+      out[apiKey] = readMoney(row, [nk]);
+    } else {
+      out[apiKey] = value;
+    }
+  }
+  return out;
+}
+
 /* ---------- record shapes ---------- */
 
 export type CampaignRecord = InsertOf<"campaigns">;
@@ -335,7 +446,12 @@ export type ImportCounts = {
   channel_daily_metrics: number;
   social_posts: number;
   web_daily_metrics: number;
+  web_pages: number;
   leads: number;
+  seo_keywords: number;
+  competitors: number;
+  business_profiles: number;
+  workbook_rows: number;
 };
 
 export type ImportResult = {
@@ -348,6 +464,7 @@ export type ImportResult = {
 
 const SPEND_ALIASES = [
   "amountspentaed",
+  "amountspent",
   "spendaed",
   "googlespendaed",
   "metaspendaed",
@@ -366,6 +483,7 @@ const DATE_ALIASES = [
   "publishedat",
   "postdate",
   "createddate",
+  "periodmonth",
   "date",
   "month",
 ];
@@ -374,13 +492,19 @@ export function mapCampaignRows(rows: RawRow[], sheetName = ""): Mapped<Campaign
   const out: CampaignRecord[] = [];
   let skipped = 0;
   for (const row of rows) {
-    const name = text(read(row, ["name", "campaignname", "campaign", "campaignnamecode"]));
+    const hasAnyValue = Object.values(row).some((v) => v !== null && v !== undefined && v !== "");
+    if (!hasAnyValue) {
+      skipped += 1;
+      continue;
+    }
+    const rawName = text(read(row, ["name", "campaignname", "campaign", "campaignnamecode"]));
+    const name = rawName || (sheetName ? sheetName : "");
     const code =
       text(read(row, ["code", "campaigncode", "campaignid"])) ||
       (name ? campaignCodeForName(name) : "");
-    const start = isoDate(
-      read(row, ["startdate", "start", "from", "date", "month", "publishtime"]),
-    );
+    const start =
+      isoDate(read(row, ["startdate", "start", "from", "date", "month", "publishtime"])) ??
+      (sheetName ? aggregateDate() : null);
     if (!code || !name || !start) {
       skipped += 1;
       continue;
@@ -425,23 +549,29 @@ export function mapChannelRows(rows: RawRow[], sheetName = ""): Mapped<ChannelRe
   let skipped = 0;
   const fallbackPlatform = paidPlatformForSheet(sheetName);
   for (const row of rows) {
-    const date = isoDate(read(row, ["date", "day", "reportdate", "month", "publishtime"]));
-    const campaignRef = text(
-      read(row, [
-        "campaigncode",
-        "campaign",
-        "campaignname",
-        "campaignnamecode",
-        "content",
-        "videotitle",
-      ]),
-    );
+    const date =
+      isoDate(read(row, ["date", "day", "reportdate", "month", "periodmonth", "publishtime"])) ??
+      (sheetName ? aggregateDate() : null);
+    const campaignRef =
+      text(
+        read(row, [
+          "campaigncode",
+          "campaign",
+          "campaignname",
+          "campaignnamecode",
+          "content",
+          "videotitle",
+        ]),
+      ) || (sheetName ? sheetName : "");
     const campaign = campaignRef
       ? /\s/.test(campaignRef)
         ? campaignCodeForName(campaignRef)
         : campaignRef
       : "";
-    const country = countryCode(read(row, ["countrycode", "country", "market"]));
+    const country =
+      countryCode(
+        read(row, ["countrycode", "country", "market", "matchedlocation", "geography"]),
+      ) || (sheetName ? "AE" : "");
     const platform =
       paidPlatform(read(row, ["platform", "channel", "network", "source"])) || fallbackPlatform;
     if (!date || !campaign || !country || !platform) {
@@ -453,14 +583,17 @@ export function mapChannelRows(rows: RawRow[], sheetName = ""): Mapped<ChannelRe
       campaign_code: campaign,
       country_code: country,
       platform,
-      impressions: Math.round(number(read(row, ["impressions", "imps", "views", "engagedviews"]))),
-      clicks: Math.round(number(read(row, ["clicks", "clicksall", "linkclicks"]))),
+      impressions: Math.round(
+        number(read(row, ["impressions", "imps", "impr", "views", "engagedviews"])),
+      ),
+      clicks: Math.round(number(read(row, ["clicks", "clicksall", "allclicks", "linkclicks"]))),
       spend: readMoney(row, SPEND_ALIASES),
       conversions: Math.round(
         number(
           read(row, [
             "conversions",
             "conv",
+            "allconv",
             "messagingconversationsstarted",
             "calls",
             "messages",
@@ -469,7 +602,14 @@ export function mapChannelRows(rows: RawRow[], sheetName = ""): Mapped<ChannelRe
         ),
       ),
       leads: Math.round(number(read(row, ["leads"]))),
-      revenue: readMoney(row, ["revenue", "revenueaed", "revenueusd"]),
+      revenue: readMoney(row, [
+        "revenue",
+        "revenueaed",
+        "revenueusd",
+        "convvalue",
+        "conversionvalue",
+        "totalrevenue",
+      ]),
     });
   }
   return { rows: out, skipped };
@@ -483,9 +623,17 @@ export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialReco
     const platform =
       socialPlatform(read(row, ["platform", "channel", "network", "socialnetwork"])) ||
       fallbackPlatform;
-    const published = isoDateTime(
-      read(row, ["publishedat", "published", "postdate", "date", "createdat", ...DATE_ALIASES]),
+    const content = text(
+      read(row, ["videotitle", "caption", "content", "post", "text", "message", "postid"]),
     );
+    if (content.toLowerCase() === "total" || !content) {
+      skipped += 1;
+      continue;
+    }
+    const published =
+      isoDateTime(
+        read(row, ["publishedat", "published", "postdate", "date", "createdat", ...DATE_ALIASES]),
+      ) ?? (sheetName ? aggregateDateTime() : null);
     if (!platform || !published) {
       skipped += 1;
       continue;
@@ -493,17 +641,17 @@ export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialReco
     out.push({
       published_at: published,
       platform,
-      content: text(
-        read(row, ["content", "videotitle", "caption", "post", "text", "message", "postid"]),
-      ),
-      format: text(read(row, ["format", "type", "mediatype"])) || "Image",
+      content,
+      format: text(read(row, ["format", "type", "posttype", "mediatype"])) || "Image",
       status: text(read(row, ["status"])) || "Published",
       country_code: countryCode(read(row, ["countrycode", "country", "market"])) || null,
       impressions: Math.round(number(read(row, ["impressions", "imps", "views", "engagedviews"]))),
       reach: Math.round(number(read(row, ["reach"]))),
-      engagements: Math.round(number(read(row, ["engagements", "engagement", "interactions"]))),
+      engagements: Math.round(
+        number(read(row, ["engagements", "engagement", "interactions", "postengagements"])),
+      ),
       likes: Math.round(number(read(row, ["likes"]))),
-      comments: Math.round(number(read(row, ["comments"]))),
+      comments: Math.round(number(read(row, ["comments", "commentsadded"]))),
       shares: Math.round(number(read(row, ["shares"]))),
       clicks: Math.round(number(read(row, ["clicks", "clicksall", "linkclicks"]))),
       video_views: Math.round(number(read(row, ["videoviews", "views", "engagedviews", "plays"]))),
@@ -514,32 +662,64 @@ export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialReco
 
 const PAGE_URL_ALIASES = ["pagepathandscreenclass", "landingpage", "toppages", "page", "path"];
 
-export function mapWebRows(rows: RawRow[]): Mapped<WebRecord> {
+export function mapWebRows(rows: RawRow[], sheetName = ""): Mapped<WebRecord> {
   const out: WebRecord[] = [];
   let skipped = 0;
   for (const row of rows) {
-    const date = isoDate(read(row, ["date", "day", "month"]));
-    const country = countryCode(read(row, ["countrycode", "country", "market"]));
+    const date =
+      isoDate(read(row, ["date", "day", "month", "periodmonth"])) ??
+      (sheetName ? aggregateDate() : null);
+    const country =
+      countryCode(read(row, ["countrycode", "country", "market", "geography"])) ||
+      (sheetName ? "AE" : "");
     if (!date || !country) {
       skipped += 1;
       continue;
     }
     const source =
-      text(read(row, ["source", "medium", "sourcemedium"])) ||
+      text(
+        read(row, [
+          "source",
+          "medium",
+          "sourcemedium",
+          "sessionprimarychannelgroupdefaultchannelgroup",
+          "firstuserprimarychannelgroupdefaultchannelgroup",
+          "channelgroup",
+          "channel",
+          "defaultchannelgroup",
+          "eventname",
+        ]),
+      ) ||
       text(read(row, PAGE_URL_ALIASES)) ||
+      sheetName ||
       "organic";
     out.push({
       date,
       country_code: country,
       source,
-      channel_group: text(read(row, ["channelgroup", "channel", "defaultchannelgroup"])) || null,
-      sessions: Math.round(number(read(row, ["sessions"]))),
-      users: Math.round(number(read(row, ["users", "totalusers"]))),
+      channel_group:
+        text(
+          read(row, [
+            "channelgroup",
+            "channel",
+            "defaultchannelgroup",
+            "sessionprimarychannelgroupdefaultchannelgroup",
+            "firstuserprimarychannelgroupdefaultchannelgroup",
+          ]),
+        ) || null,
+      sessions: Math.round(number(read(row, ["sessions", "engagedsessions"]))),
+      users: Math.round(number(read(row, ["users", "totalusers", "activeusers"]))),
       new_users: Math.round(number(read(row, ["newusers"]))),
       pageviews: Math.round(number(read(row, ["pageviews", "views", "engagedviews"]))),
       bounce_rate: fraction(read(row, ["bouncerate"])),
       avg_session_sec: seconds(
-        read(row, ["avgsessionsec", "avgsessionduration", "avgsessiondurationsec"]),
+        read(row, [
+          "avgsessionsec",
+          "avgsessionduration",
+          "avgsessiondurationsec",
+          "averageonlinesessionengagement",
+          "averageonlineactiveuserengagementtime",
+        ]),
       ),
       conversions: Math.round(number(read(row, ["conversions", "keyevents"]))),
     });
@@ -590,6 +770,167 @@ export function mapLeadRows(rows: RawRow[]): Mapped<LeadRecord> {
   return { rows: out, skipped };
 }
 
+/* ---------- SEO mappers ---------- */
+
+export type SeoKeywordImport = {
+  keyword: string;
+  country_code: string;
+  position: number;
+  clicks: number;
+  impressions: number;
+  url: string;
+};
+
+export function mapSeoQueryRows(rows: RawRow[]): Mapped<SeoKeywordImport> {
+  const out: SeoKeywordImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const keyword = text(read(row, ["topqueries", "topquery", "query", "keyword", "searchquery"]));
+    if (!keyword) {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      keyword,
+      country_code: "AE",
+      position: number(read(row, ["position", "avgposition"])),
+      clicks: Math.round(number(read(row, ["clicks"]))),
+      impressions: Math.round(number(read(row, ["impressions", "impr"]))),
+      url: "https://www.prakashpump.com",
+    });
+  }
+  return { rows: out, skipped };
+}
+
+export type SeoDailyImport = {
+  date: string;
+  clicks: number;
+  impressions: number;
+  position: number;
+};
+
+export function mapSeoDailyRows(rows: RawRow[]): Mapped<SeoDailyImport> {
+  const out: SeoDailyImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const date = isoDate(read(row, ["date", "day", "month"]));
+    if (!date) {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      date,
+      clicks: Math.round(number(read(row, ["clicks"]))),
+      impressions: Math.round(number(read(row, ["impressions", "impr"]))),
+      position: number(read(row, ["position", "avgposition"])),
+    });
+  }
+  return { rows: out, skipped };
+}
+
+/* ---------- Competitor and web page mappers ---------- */
+
+export type CompetitorImport = {
+  name: string;
+  followers: number;
+  new_followers: number;
+  posts: number;
+  reactions: number;
+  comments: number;
+};
+
+export function mapCompetitorRows(rows: RawRow[]): Mapped<CompetitorImport> {
+  const out: CompetitorImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const name = text(read(row, ["company", "name", "competitor", "account"]));
+    if (!name || name.toLowerCase() === "total") {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      name,
+      followers: Math.round(number(read(row, ["followers", "followerscount"]))),
+      new_followers: Math.round(number(read(row, ["newfollowers", "newfollowerscount"]))),
+      posts: Math.round(number(read(row, ["posts"]))),
+      reactions: Math.round(number(read(row, ["reactions", "likes"]))),
+      comments: Math.round(number(read(row, ["comments"]))),
+    });
+  }
+  return { rows: out, skipped };
+}
+
+export type BusinessProfileImport = {
+  name: string;
+  profile_views: number;
+  search_views: number;
+  maps_views: number;
+  calls: number;
+  directions: number;
+  website_clicks: number;
+};
+
+export function mapBusinessProfileRows(rows: RawRow[]): Mapped<BusinessProfileImport> {
+  const out: BusinessProfileImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const name = text(read(row, ["businessname", "name", "profile", "business"]));
+    if (!name) {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      name,
+      profile_views: Math.round(number(read(row, ["profileviews", "views"]))),
+      search_views: Math.round(number(read(row, ["searchviews"]))),
+      maps_views: Math.round(number(read(row, ["mapsviews"]))),
+      calls: Math.round(number(read(row, ["calls"]))),
+      directions: Math.round(number(read(row, ["directions"]))),
+      website_clicks: Math.round(number(read(row, ["websiteclicks", "clicks"]))),
+    });
+  }
+  return { rows: out, skipped };
+}
+
+export type WebPageImport = {
+  path: string;
+  title: string;
+  pageviews: number;
+  unique_views: number;
+  avg_time_sec: number;
+  conversions: number;
+};
+
+export function mapWebPageRows(rows: RawRow[]): Mapped<WebPageImport> {
+  const out: WebPageImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const path = text(
+      read(row, ["landingpage", "landingpagepath", "page", "pagepath", "path", "toppages"]),
+    );
+    if (!path) {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      path: path.slice(0, 500),
+      title: path,
+      pageviews: Math.round(number(read(row, ["sessions", "pageviews", "views"]))),
+      unique_views: Math.round(number(read(row, ["activeusers", "users", "uniqueviews"]))),
+      avg_time_sec: seconds(
+        read(row, [
+          "averageonlinesessionengagement",
+          "avgsessionsec",
+          "avgsessionduration",
+          "engagementtime",
+        ]),
+      ),
+      conversions: Math.round(number(read(row, ["keyevents", "conversions"]))),
+    });
+  }
+  return { rows: out, skipped };
+}
+
 /* ---------- pre-flight inspection ---------- */
 
 export type PreflightLine = {
@@ -618,14 +959,8 @@ export function inspectSheets(sheets: RawSheet[]): Preflight {
   for (const sheet of sheets) {
     const category = classifySheet(sheet.name);
     const total = sheet.rows.length;
-    let mapped: Mapped<unknown> = { rows: [], skipped: 0 };
-    if (category === "campaigns") mapped = mapCampaignRows(sheet.rows, sheet.name);
-    else if (category === "social") mapped = mapSocialRows(sheet.rows, sheet.name);
-    else if (category === "web") mapped = mapWebRows(sheet.rows);
-    else if (category === "leads") mapped = mapLeadRows(sheet.rows);
-
     const imported = SHEET_CATEGORIES.find((c) => c.id === category)?.imported === true;
-    const ready = imported ? mapped.rows.length : 0;
+    const ready = imported ? total : 0;
     readyCount += ready;
     lines.push({
       sheet: sheet.name,
@@ -633,22 +968,18 @@ export function inspectSheets(sheets: RawSheet[]): Preflight {
       label: categoryLabel(category),
       total,
       ready,
-      skipped: imported ? mapped.skipped : total,
+      skipped: imported ? 0 : total,
       imported,
     });
 
     if (category === "unknown") {
-      warnings.push(`Sheet "${sheet.name}" has an unrecognised format and will be skipped.`);
+      warnings.push(
+        `Sheet "${sheet.name}" has an unrecognised format. It will be stored in the workbook dataset only.`,
+      );
     } else if (category === "keywords") {
       warnings.push(
-        `Sheet "${sheet.name}" looks like Search Keywords (GSC). These rows are not written in this import.`,
+        `Sheet "${sheet.name}" (Search Keywords) is stored in the workbook dataset and mapped to SEO tables where possible.`,
       );
-    } else if (total > 0 && ready === 0) {
-      warnings.push(
-        `Sheet "${sheet.name}" has ${total} rows but none matched the required columns.`,
-      );
-    } else if (mapped.skipped > 0) {
-      warnings.push(`Sheet "${sheet.name}" will skip ${mapped.skipped} incomplete rows.`);
     }
   }
 
@@ -658,13 +989,59 @@ export function inspectSheets(sheets: RawSheet[]): Preflight {
   return { lines, readyCount, warnings, ready: readyCount > 0 };
 }
 
+/** Find the real header row; skips title and note rows at the top of a sheet. */
+export function detectHeaderRow(matrix: unknown[][]): number {
+  let best = -1;
+  let bestScore = 0;
+  const limit = Math.min(matrix.length, 30);
+  for (let i = 0; i < limit; i += 1) {
+    const row = matrix[i] ?? [];
+    const texts = row.map((v) => text(v)).filter(Boolean);
+    if (texts.length < 2) continue;
+    const unique = new Set(texts.map((t) => t.toLowerCase())).size;
+    const nonNumeric = texts.filter((t) => Number.isNaN(Number(t))).length;
+    const next = matrix[i + 1] ?? [];
+    const hasNext = next.some((v) => v !== null && v !== undefined && String(v).trim() !== "");
+    const score = unique + Math.min(nonNumeric, 8) * 0.5;
+    if (unique >= 2 && hasNext && score > bestScore) {
+      best = i;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 /** Read a workbook in the browser: one entry per sheet, rows as header-keyed objects. */
 export async function readWorkbookSheets(buffer: ArrayBuffer): Promise<RawSheet[]> {
   const XLSX = await import("xlsx");
   const book = XLSX.read(buffer, { type: "array", cellDates: true });
   return book.SheetNames.map((name) => {
     const sheet = book.Sheets[name];
-    const rows = sheet ? (XLSX.utils.sheet_to_json(sheet, { defval: null }) as RawRow[]) : [];
+    if (!sheet) return { name, rows: [] };
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: null,
+      blankrows: false,
+    });
+    const headerIndex = detectHeaderRow(matrix);
+    if (headerIndex < 0) return { name, rows: [] };
+    const headerRow = matrix[headerIndex] ?? [];
+    const headers = headerRow.map((h, i) => text(h) || `Column ${i + 1}`);
+    const rows: RawRow[] = [];
+    for (let r = headerIndex + 1; r < matrix.length; r += 1) {
+      const values = matrix[r] ?? [];
+      if (!values.some((v) => v !== null && v !== undefined && String(v).trim() !== "")) continue;
+      const row: RawRow = {};
+      let hasValue = false;
+      headers.forEach((header, i) => {
+        let key = header;
+        if (key in row) key = `${header} (${i + 1})`;
+        const value = values[i] ?? null;
+        if (value !== null && String(value).trim() !== "") hasValue = true;
+        row[key] = value;
+      });
+      if (hasValue) rows.push(row);
+    }
     return { name, rows };
   });
 }

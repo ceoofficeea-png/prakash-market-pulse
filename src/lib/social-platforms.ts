@@ -8,7 +8,14 @@
  */
 
 export type PlatformId =
-  "facebook" | "instagram" | "linkedin" | "youtube" | "x" | "snapchat" | "tiktok";
+  | "facebook"
+  | "instagram"
+  | "linkedin"
+  | "youtube"
+  | "x"
+  | "snapchat"
+  | "tiktok"
+  | "google_business_profile";
 
 export type NativeKey =
   "likes" | "comments" | "shares" | "saves" | "storyViews" | "videoViews" | "clicks";
@@ -37,13 +44,7 @@ interface PlatformMeta {
 }
 
 export const PLATFORM_ORDER: PlatformId[] = [
-  "facebook",
-  "instagram",
-  "linkedin",
-  "youtube",
-  "x",
-  "snapchat",
-  "tiktok",
+  "facebook", "instagram", "linkedin", "youtube", "x", "snapchat", "tiktok", "google_business_profile",
 ];
 
 export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
@@ -127,6 +128,13 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
       { key: "shares", label: "Shares" },
       { key: "videoViews", label: "Video views" },
     ],
+  },
+  google_business_profile: {
+    id: "google_business_profile",
+    label: "Google Business Profile",
+    tabLabel: "Google Business",
+    color: "var(--chart-4)",
+    chips: [],
   },
 };
 

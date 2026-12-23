@@ -147,7 +147,8 @@ export const updateMyTask = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => progressInput.parse(data))
   .handler(async ({ data, context }) => {
     const roles = await callerRoles(context.supabase, context.userId);
-    const isStaff = roles.includes("admin") || roles.includes("manager");
+    const isStaff =
+      roles.includes("superuser") || roles.includes("admin") || roles.includes("manager");
 
     const { data: mine, error: memberErr } = await context.supabase
       .from("team_members")
@@ -242,7 +243,8 @@ export const decideTaskApproval = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => decisionInput.parse(data))
   .handler(async ({ data, context }) => {
     const roles = await callerRoles(context.supabase, context.userId);
-    const isStaff = roles.includes("admin") || roles.includes("manager");
+    const isStaff =
+      roles.includes("superuser") || roles.includes("admin") || roles.includes("manager");
 
     const { data: myMember } = await context.supabase
       .from("team_members")

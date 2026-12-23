@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Prakash Pump CRM — Platform Data Loading Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 9.6pt; line-height: 1.5; color: #16202b; margin: 0;
+  }
+  h1 { font-size: 22pt; margin: 0 0 4px; letter-spacing: -0.4px; color: #0f2a4a; }
+  h2 {
+    font-size: 13pt; margin: 22px 0 8px; color: #0f2a4a;
+    border-bottom: 2px solid #cfe0f2; padding-bottom: 4px; page-break-after: avoid;
+  }
+  h3 { font-size: 10.8pt; margin: 16px 0 6px; color: #123a63; page-break-after: avoid; }
+  h4 { font-size: 9.8pt; margin: 12px 0 4px; color: #123a63; page-break-after: avoid; }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 0 0 9px; padding-left: 18px; }
+  li { margin-bottom: 3px; }
+  code {
+    font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.4pt;
+    background: #eef3f9; padding: 1px 4px; border-radius: 3px; color: #123a63;
+  }
+  pre {
+    font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.9pt; line-height: 1.45;
+    background: #f5f8fc; border: 1px solid #d6e2ef; border-left: 3px solid #2f6fb2;
+    border-radius: 4px; padding: 8px 10px; margin: 0 0 9px;
+    white-space: pre-wrap; word-break: break-word; page-break-inside: avoid;
+  }
+  pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+  table {
+    width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 8.3pt;
+  }
+  th, td { border: 1px solid #d6e2ef; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #eaf1f9; font-weight: 600; color: #0f2a4a; }
+  td code { font-size: 7.8pt; }
+  tbody tr:nth-child(even) { background: #fafcfe; }
+  tr { page-break-inside: avoid; }
+  .cover {
+    border: 1px solid #d6e2ef; border-left: 6px solid #2f6fb2; background: #f7fafd;
+    padding: 14px 16px; border-radius: 6px; margin-bottom: 16px;
+  }
+  .cover .sub { font-size: 10.5pt; color: #4b6076; margin: 0; }
+  .meta { font-size: 8.2pt; color: #62788f; margin-top: 8px; }
+  .note {
+    background: #fff8e8; border: 1px solid #f0dcae; border-radius: 5px;
+    padding: 8px 11px; margin: 0 0 10px; font-size: 8.8pt; page-break-inside: avoid;
+  }
+  .danger {
+    background: #fdf0ef; border: 1px solid #f0c9c4; border-radius: 5px;
+    padding: 8px 11px; margin: 0 0 10px; font-size: 8.8pt; page-break-inside: avoid;
+  }
+  .ok {
+    background: #eef8f1; border: 1px solid #c4e3cd; border-radius: 5px;
+    padding: 8px 11px; margin: 0 0 10px; font-size: 8.8pt; page-break-inside: avoid;
+  }
+  .toc { columns: 2; column-gap: 22px; font-size: 9pt; margin-bottom: 6px; }
+  .toc div { margin-bottom: 3px; }
+  .page-break { page-break-before: always; }
+  .tag {
+    display: inline-block; font-size: 7.4pt; letter-spacing: 0.4px; text-transform: uppercase;
+    background: #2f6fb2; color: #fff; padding: 1px 6px; border-radius: 10px; vertical-align: 1px;
+  }
+  .tag.req { background: #b5452f; }
+  .tag.opt { background: #6b7f94; }
+  .small { font-size: 8.2pt; color: #55697e; }
+</style>
+</head>
+<body>
+
+<h1>Loading platform data into the Prakash Pump CRM</h1>
+<div class="cover">
+  <p class="sub">Exact table and column order, per-platform field mapping, validation queries, and the changes needed for <code>/social</code> to read live data.</p>
+  <div class="meta">
+    Applies to: Marketing Command Center (TanStack Start + Supabase Postgres)<br />
+    Schema reference: <code>drizzle/migrations/0000</code> … <code>0010</code> · Guide version 1.0 · 27 November 2026
+  </div>
+</div>
+
+<h2>Contents</h2>
+<div class="toc">
+  <div>1. How the app reads data</div>
+  <div>2. Load order and dependencies</div>
+  <div>3. Two ways to load: CSV and SQL</div>
+  <div>4. Reference values you must reuse</div>
+  <div>5. Table specifications (column order)</div>
+  <div>6. Per-platform field mapping</div>
+  <div>7. Validation queries</div>
+  <div>8. Re-loading without duplicates</div>
+  <div>9. Making /social read real data</div>
+  <div>10. Troubleshooting</div>
+</div>
+
+<h2>1. How the app reads data</h2>
+<p>Every module reads Postgres directly through the Supabase client, with Row Level Security on each table. Nothing in the UI is computed from files. Three SQL functions do the aggregation so the browser never downloads raw daily rows:</p>
+<table>
+  <thead><tr><th>Function</th><th>Reads</th><th>Used by</th></tr></thead>
+  <tbody>
+    <tr><td><code>metrics_breakdown(dim, from, to, countries, platforms, campaigns)</code></td><td><code>channel_daily_metrics</code> joined to <code>countries</code></td><td>Overview, Ads, Campaigns, Markets</td></tr>
+    <tr><td><code>web_breakdown(dim, from, to, countries, sources)</code></td><td><code>web_daily_metrics</code></td><td>Web &amp; SEO</td></tr>
+    <tr><td><code>social_breakdown(dim, from, to, platforms, countries)</code></td><td><code>social_account_daily</code> joined to <code>social_accounts</code></td><td>Social (after step 9)</td></tr>
+  </tbody>
+</table>
+<p>Direct table reads feed the detail screens: <code>leads</code> and <code>lead_activities</code> (CRM), <code>team_members</code> and <code>team_tasks</code> (Team), <code>web_pages</code> and <code>seo_keywords</code> (Web), <code>social_posts</code> (post history), <code>campaigns</code> and <code>content_items</code>.</p>
+<div class="note"><strong>One exception today:</strong> the Social module (<code>/social</code>) renders generated fixtures from <code>src/lib/social-platforms.ts</code>. Everything else is live. Section 9 covers the switch.</div>
+
+<h2>2. Load order and dependencies</h2>
+<p>Foreign keys force this order. Loading out of order fails with <code>insert or update on table ... violates foreign key constraint</code>.</p>
+<table>
+  <thead><tr><th>#</th><th>Table</th><th>Depends on</th><th>Grain</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td><code>countries</code>, <code>products</code></td><td>—</td><td>Reference; already seeded, do not re-insert</td></tr>
+    <tr><td>1</td><td><code>team_members</code></td><td><code>countries</code>, self (<code>manager_id</code>)</td><td>One row per person</td></tr>
+    <tr><td>2</td><td><code>campaigns</code></td><td><code>products</code>, <code>team_members</code></td><td>One row per campaign</td></tr>
+    <tr><td>3</td><td><code>channel_daily_metrics</code></td><td><code>campaigns</code>, <code>countries</code></td><td>Date × campaign × country × platform</td></tr>
+    <tr><td>4</td><td><code>web_daily_metrics</code></td><td><code>countries</code></td><td>Date × country × source</td></tr>
+    <tr><td>5</td><td><code>web_pages</code></td><td>—</td><td>One row per page (period total)</td></tr>
+    <tr><td>6</td><td><code>seo_keywords</code></td><td><code>countries</code>, <code>products</code></td><td>Keyword × country</td></tr>
+    <tr><td>7</td><td><code>social_accounts</code></td><td><code>countries</code>, <code>team_members</code></td><td>One row per profile</td></tr>
+    <tr><td>8</td><td><code>social_account_daily</code></td><td><code>social_accounts</code></td><td>Account × date</td></tr>
+    <tr><td>9</td><td><code>social_posts</code></td><td><code>social_accounts</code>, <code>campaigns</code>, <code>team_members</code></td><td>One row per post</td></tr>
+    <tr><td>10</td><td><code>leads</code></td><td><code>countries</code>, <code>campaigns</code>, <code>products</code>, <code>team_members</code></td><td>One row per lead</td></tr>
+    <tr><td>11</td><td><code>lead_activities</code></td><td><code>leads</code>, <code>team_members</code></td><td>One row per touch</td></tr>
+    <tr><td>12</td><td><code>team_tasks</code></td><td><code>team_members</code>, <code>campaigns</code></td><td>One row per task</td></tr>
+    <tr><td>13</td><td><code>content_items</code>, <code>ai_insights</code>, <code>reports</code>, <code>api_connections</code></td><td>Various</td><td>Optional, load last</td></tr>
+  </tbody>
+</table>
+
+<h2>3. Two ways to load: CSV and SQL</h2>
+<h3>3.1 CSV through the dashboard (easiest for non-technical users)</h3>
+<ol>
+  <li>Open Supabase → <strong>Table Editor</strong> → pick the table → <strong>Insert</strong> → <strong>Import data from CSV</strong>.</li>
+  <li>The header row must contain the <em>database column names</em> exactly as listed in section 5 (snake_case, no spaces). Order should follow section 5; the importer maps by name, but matching order avoids mistakes.</li>
+  <li><strong>Never include the <code>id</code> column</strong> unless you are deliberately pinning ids. It is <code>generated by default as identity</code>; leave it out and Postgres assigns values.</li>
+  <li>Use UTF-8, comma separated, <code>YYYY-MM-DD</code> for dates, <code>YYYY-MM-DDTHH:MM:SSZ</code> for timestamps, a dot for decimals, and no thousands separators (<code>18400.50</code>, never <code>18,400.50</code>).</li>
+  <li>Quote any text containing a comma. Empty cell means NULL for nullable columns; for <code>not null</code> numeric columns write <code>0</code>, never leave it blank.</li>
+  <li>Array columns (<code>campaigns.countries</code>, <code>campaigns.platforms</code>, <code>reports.recipients</code>, <code>api_connections.modules</code>) use the Postgres array literal in one cell: <code>"{IN,BD}"</code>.</li>
+</ol>
+<div class="note">Save CSV as <strong>UTF-8 without BOM</strong>. Excel's "CSV UTF-8" writes a BOM that turns the first column name into <code>﻿date</code> and the import fails with "column not found".</div>
+
+<h3>3.2 SQL through the SQL editor</h3>
+<p>Use the SQL editor for anything you can express as a query: backfills, corrections, staging-table merges, re-loads. The editor cannot read files from your laptop, so for a large CSV either use option 3.1, or upload the file to a staging table first and <code>insert … select</code> from it.</p>
+<pre><code>-- pattern for a repeatable load from a staging table
+create table if not exists public.stg_ads (
+  date date, campaign_code text, country_code text, platform text,
+  impressions int, clicks int, spend numeric(12,2), conversions int, leads int, revenue numeric(14,2)
+);
+
+insert into public.channel_daily_metrics
+  (date, campaign_id, country_code, platform, impressions, clicks, spend, conversions, leads, revenue)
+select s.date, c.id, s.country_code, s.platform, s.impressions, s.clicks, s.spend, s.conversions, s.leads, s.revenue
+from public.stg_ads s
+join public.campaigns c on c.code = s.campaign_code
+where not exists (
+  select 1 from public.channel_daily_metrics m
+  where m.date = s.date and m.campaign_id = c.id
+    and m.country_code = s.country_code and m.platform = s.platform
+);</code></pre>
+
+<h2>4. Reference values you must reuse</h2>
+<p>These rows are already in the database (migrations <code>0002</code> and <code>0003</code>). Your imports must use exactly these keys or the foreign keys reject the row.</p>
+
+<h3>4.1 Countries — <code>countries.code</code> (14)</h3>
+<table>
+  <thead><tr><th>Code</th><th>Market</th><th>Region</th><th>Code</th><th>Market</th><th>Region</th></tr></thead>
+  <tbody>
+    <tr><td><code>IN</code></td><td>India</td><td>South Asia</td><td><code>NG</code></td><td>Nigeria</td><td>Africa</td></tr>
+    <tr><td><code>BD</code></td><td>Bangladesh</td><td>South Asia</td><td><code>ZA</code></td><td>South Africa</td><td>Africa</td></tr>
+    <tr><td><code>AE</code></td><td>United Arab Emirates</td><td>Middle East</td><td><code>DE</code></td><td>Germany</td><td>Europe</td></tr>
+    <tr><td><code>SA</code></td><td>Saudi Arabia</td><td>Middle East</td><td><code>GB</code></td><td>United Kingdom</td><td>Europe</td></tr>
+    <tr><td><code>EG</code></td><td>Egypt</td><td>Africa</td><td><code>US</code></td><td>United States</td><td>Americas</td></tr>
+    <tr><td><code>KE</code></td><td>Kenya</td><td>Africa</td><td><code>BR</code></td><td>Brazil</td><td>Americas</td></tr>
+    <tr><td><code>ID</code></td><td>Indonesia</td><td>Southeast Asia</td><td><code>VN</code></td><td>Vietnam</td><td>Southeast Asia</td></tr>
+  </tbody>
+</table>
+
+<h3>4.2 Products — <code>products.id</code> (8)</h3>
+<table>
+  <thead><tr><th>id</th><th>Name</th><th>Category</th><th>Avg deal (AED)</th></tr></thead>
+  <tbody>
+    <tr><td><code>SUB</code></td><td>Submersible Borewell Pumps</td><td>Agriculture</td><td>900</td></tr>
+    <tr><td><code>SOL</code></td><td>Solar Pumping Systems</td><td>Renewable</td><td>2400</td></tr>
+    <tr><td><code>CEN</code></td><td>Centrifugal Monoblock Pumps</td><td>Agriculture</td><td>600</td></tr>
+    <tr><td><code>IND</code></td><td>Industrial Process Pumps</td><td>Industrial</td><td>9000</td></tr>
+    <tr><td><code>FIRE</code></td><td>Fire-Fighting Pump Sets</td><td>Infrastructure</td><td>6000</td></tr>
+    <tr><td><code>SEW</code></td><td>Sewage &amp; Dewatering Pumps</td><td>Municipal</td><td>7000</td></tr>
+    <tr><td><code>OPW</code></td><td>Openwell Submersibles</td><td>Domestic</td><td>400</td></tr>
+    <tr><td><code>MOT</code></td><td>Electric Motors</td><td>Industrial</td><td>3500</td></tr>
+  </tbody>
+</table>
+
+<h3>4.3 Campaigns — <code>campaigns.code</code></h3>
+<table>
+  <thead><tr><th>id</th><th>code</th><th>Name</th><th>Platforms</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>CMP-26-001</code></td><td>Solar Pump Subsidy Drive — PM-KUSUM</td><td>google_ads, meta_ads, youtube_ads</td></tr>
+    <tr><td>2</td><td><code>CMP-26-002</code></td><td>Kharif Season Borewell Push</td><td>google_ads, meta_ads</td></tr>
+    <tr><td>3</td><td><code>CMP-26-003</code></td><td>GCC Water Infrastructure Tenders</td><td>linkedin_ads, google_ads</td></tr>
+    <tr><td>4</td><td><code>CMP-26-004</code></td><td>East Africa Solar Irrigation</td><td>meta_ads, google_ads</td></tr>
+    <tr><td>5</td><td><code>CMP-26-005</code></td><td>FireSafe Pump Sets — Building Codes</td><td>linkedin_ads, google_ads</td></tr>
+    <tr><td>6</td><td><code>CMP-26-006</code></td><td>EuroAqua Distributor Recruitment</td><td>linkedin_ads, google_ads</td></tr>
+    <tr><td>7</td><td><code>CMP-26-007</code></td><td>Prakash Brand Film 2026</td><td>youtube_ads, meta_ads</td></tr>
+    <tr><td>8</td><td><code>CMP-26-008</code></td><td>Municipal Sewage Solutions — Africa</td><td>linkedin_ads, google_ads</td></tr>
+    <tr><td>9</td><td><code>CMP-26-009</code></td><td>Americas Market Entry</td><td>google_ads, linkedin_ads</td></tr>
+    <tr><td>10</td><td><code>CMP-26-010</code></td><td>Indonesia &amp; Vietnam Agri Dealers</td><td>meta_ads, google_ads</td></tr>
+    <tr><td>11</td><td><code>CMP-26-011</code></td><td>Retargeting — Website Visitors Global</td><td>google_ads, meta_ads</td></tr>
+    <tr><td>12</td><td><code>CMP-26-012</code></td><td>Openwell Monsoon Offer</td><td>meta_ads, google_ads</td></tr>
+    <tr><td>13</td><td><code>CMP-26-013</code></td><td>IFAT &amp; Water Expo Pre-Event</td><td>linkedin_ads</td></tr>
+    <tr><td>14</td><td><code>CMP-26-014</code></td><td>Industrial Motors B2B Webinar Series</td><td>linkedin_ads, youtube_ads</td></tr>
+    <tr><td>15</td><td><code>CMP-26-015</code></td><td>Rabi Season Solar Campaign</td><td>google_ads, meta_ads, youtube_ads</td></tr>
+    <tr><td>16</td><td><code>CMP-26-016</code></td><td>Saudi Vision 2030 Infra Partners</td><td>linkedin_ads</td></tr>
+  </tbody>
+</table>
+
+<h3>4.4 Allowed identifier values</h3>
+<table>
+  <thead><tr><th>Column</th><th>Allowed values</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td><code>channel_daily_metrics.platform</code></td><td><code>google_ads</code>, <code>meta_ads</code>, <code>linkedin_ads</code>, <code>youtube_ads</code></td><td>Always write the canonical <code>*_ads</code> value. Migration 0009 also normalises <code>facebook</code>/<code>instagram</code>/<code>meta</code> → <code>meta_ads</code>, <code>linkedin</code> → <code>linkedin_ads</code>, <code>youtube</code> → <code>youtube_ads</code>, <code>google</code> → <code>google_ads</code>, but do not rely on it.</td></tr>
+    <tr><td><code>social_accounts.platform</code>, <code>social_posts.platform</code></td><td><code>facebook</code>, <code>instagram</code>, <code>linkedin</code>, <code>youtube</code>, <code>x</code>, <code>snapchat</code>, <code>tiktok</code></td><td>Lowercase. A row with any other value is invisible in the UI because the tabs are built from this list.</td></tr>
+    <tr><td><code>web_daily_metrics.source</code></td><td><code>Organic Search</code>, <code>Paid Search</code>, <code>Paid Social</code>, <code>Direct</code>, <code>Referral</code>, <code>Email</code></td><td>Map GA4 "session source / medium" onto these six labels; keep the set small so filters stay useful.</td></tr>
+    <tr><td><code>leads.stage</code></td><td><code>New</code>, <code>Contacted</code>, <code>Qualified</code>, <code>Proposal</code>, <code>Negotiation</code>, <code>Won</code>, <code>Lost</code></td><td>Anything else is not counted in the funnel.</td></tr>
+    <tr><td><code>team_tasks.status</code></td><td><code>To Do</code>, <code>In Progress</code>, <code>Blocked</code>, <code>Done</code></td><td>Completion rate uses <code>Done</code>.</td></tr>
+    <tr><td><code>team_tasks.priority</code></td><td><code>Low</code>, <code>Medium</code>, <code>High</code>, <code>Urgent</code></td><td>—</td></tr>
+    <tr><td><code>social_posts.sentiment</code></td><td><code>Positive</code>, <code>Neutral</code>, <code>Negative</code></td><td>Defaults to <code>Neutral</code>.</td></tr>
+    <tr><td><code>social_posts.status</code></td><td><code>Published</code>, <code>Scheduled</code></td><td><code>Scheduled</code> rows appear in post history with zero metrics.</td></tr>
+  </tbody>
+</table>
+
+<h2 class="page-break">5. Table specifications</h2>
+<p>Column order below is the physical order in the table, so it is also the recommended CSV header order. <span class="tag req">required</span> means <code>not null</code> with no default — the import fails without it.</p>
+
+<h3>5.1 <code>team_members</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>Only set it when other tables already reference the person.</td></tr>
+    <tr><td>2</td><td><code>name</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>3</td><td><code>title</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>4</td><td><code>team</code></td><td>text</td><td><span class="tag req">required</span></td><td>Leadership, Performance, Regional, Content, Social, Creative, Digital, Operations</td></tr>
+    <tr><td>5</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>Must exist in <code>countries</code>.</td></tr>
+    <tr><td>6</td><td><code>email</code></td><td>text</td><td><span class="tag req">required</span></td><td>Not unique-constrained; keep it unique anyway.</td></tr>
+    <tr><td>7</td><td><code>joined_on</code></td><td>date</td><td><span class="tag opt">default today</span></td><td><code>YYYY-MM-DD</code>.</td></tr>
+    <tr><td>8</td><td><code>manager_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>Self-reference: insert managers before reports.</td></tr>
+    <tr><td>9</td><td><code>capacity_hours</code></td><td>int</td><td><span class="tag opt">default 160</span></td><td>Monthly capacity.</td></tr>
+    <tr><td>10</td><td><code>status</code></td><td>text</td><td><span class="tag opt">default Active</span></td><td>Active, On leave, Inactive.</td></tr>
+  </tbody>
+</table>
+<pre><code>-- CSV header
+name,title,team,country_code,email,joined_on,manager_id,capacity_hours,status
+
+-- SQL
+insert into public.team_members (name,title,team,country_code,email,joined_on,manager_id,capacity_hours,status)
+values ('Aarti Deshpande','Regional Marketing Manager, South India','Regional','IN','aarti.deshpande@prakashpump.com','2026-02-01',1,160,'Active');</code></pre>
+
+<h3>5.2 <code>campaigns</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>code</code></td><td>text unique</td><td><span class="tag req">required</span></td><td>Stable join key for imports, e.g. <code>CMP-26-017</code>.</td></tr>
+    <tr><td>3</td><td><code>name</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>4</td><td><code>objective</code></td><td>text</td><td><span class="tag req">required</span></td><td>Awareness, Lead Generation, Retargeting, …</td></tr>
+    <tr><td>5</td><td><code>status</code></td><td>text</td><td><span class="tag opt">default Planned</span></td><td>Planned, Active, Paused, Completed.</td></tr>
+    <tr><td>6</td><td><code>product_id</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>One of the eight product ids.</td></tr>
+    <tr><td>7</td><td><code>owner_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td><code>team_members.id</code>.</td></tr>
+    <tr><td>8</td><td><code>start_date</code></td><td>date</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>9</td><td><code>end_date</code></td><td>date</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>10</td><td><code>budget</code></td><td>numeric</td><td><span class="tag opt">default 0</span></td><td>Total planned spend in AED.</td></tr>
+    <tr><td>11</td><td><code>countries</code></td><td>text[]</td><td><span class="tag opt">default {}</span></td><td>Array literal <code>"{IN,BD}"</code>.</td></tr>
+    <tr><td>12</td><td><code>platforms</code></td><td>text[]</td><td><span class="tag opt">default {}</span></td><td>Canonical <code>*_ads</code> values.</td></tr>
+    <tr><td>13</td><td><code>target_leads</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Drives pacing.</td></tr>
+    <tr><td>14</td><td><code>description</code></td><td>text</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>15</td><td><code>created_at</code></td><td>timestamptz</td><td><span class="tag opt">default now()</span></td><td>Leave out.</td></tr>
+  </tbody>
+</table>
+<pre><code>insert into public.campaigns
+  (code,name,objective,status,product_id,owner_id,start_date,end_date,budget,countries,platforms,target_leads,description)
+values ('CMP-26-017','Gujarat Dealer Activation','Lead Generation','Active','CEN',2,'2026-11-01','2027-02-28',18000,
+        '{IN}','{meta_ads,google_ads}',900,'Dealer-led activation across 40 districts in Gujarat.');</code></pre>
+
+<h3>5.3 <code>channel_daily_metrics</code> — paid media</h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>date</code></td><td>date</td><td><span class="tag req">required</span></td><td>The reporting day in the account timezone.</td></tr>
+    <tr><td>3</td><td><code>campaign_id</code></td><td>bigint FK</td><td><span class="tag req">required</span></td><td>Resolve from <code>campaigns.code</code>, never from the ad-platform campaign name.</td></tr>
+    <tr><td>4</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag req">required</span></td><td>Must exist in <code>countries</code>; map "Unknown"/"Other" to your best market or drop the row.</td></tr>
+    <tr><td>5</td><td><code>platform</code></td><td>text</td><td><span class="tag req">required</span></td><td><code>google_ads</code> | <code>meta_ads</code> | <code>linkedin_ads</code> | <code>youtube_ads</code>.</td></tr>
+    <tr><td>6</td><td><code>impressions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>7</td><td><code>clicks</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Link clicks / clicks, consistently.</td></tr>
+    <tr><td>8</td><td><code>spend</code></td><td>numeric(12,2)</td><td><span class="tag opt">default 0</span></td><td>Account currency converted to AED.</td></tr>
+    <tr><td>9</td><td><code>conversions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Platform-attributed conversions.</td></tr>
+    <tr><td>10</td><td><code>leads</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Conversions that became CRM leads.</td></tr>
+    <tr><td>11</td><td><code>revenue</code></td><td>numeric(14,2)</td><td><span class="tag opt">default 0</span></td><td>Attributed pipeline value.</td></tr>
+  </tbody>
+</table>
+<pre><code>-- CSV header
+date,campaign_id,country_code,platform,impressions,clicks,spend,conversions,leads,revenue
+2026-11-20,1,IN,google_ads,41200,1854,812.40,96,67,18400.00
+2026-11-20,1,IN,meta_ads,96700,1258,604.15,88,61,15200.00</code></pre>
+<div class="note">One row per <strong>day × campaign × country × platform</strong>. If your export gives campaign-level totals only, either split by country share or load with the campaign's primary country and note it. Never write two rows for the same key: the dashboard sums them and the numbers double.</div>
+
+<h3>5.4 <code>web_daily_metrics</code> — GA4</h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>date</code></td><td>date</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>3</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag req">required</span></td><td>GA4 country → ISO-2.</td></tr>
+    <tr><td>4</td><td><code>source</code></td><td>text</td><td><span class="tag req">required</span></td><td>The six canonical labels (section 4.4).</td></tr>
+    <tr><td>5</td><td><code>sessions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>6</td><td><code>users</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Total users.</td></tr>
+    <tr><td>7</td><td><code>new_users</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>8</td><td><code>pageviews</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Screen page views.</td></tr>
+    <tr><td>9</td><td><code>bounce_rate</code></td><td>numeric(5,4)</td><td><span class="tag opt">default 0</span></td><td><strong>Fraction</strong>: 43.8% → <code>0.4380</code>. The function session-weights it.</td></tr>
+    <tr><td>10</td><td><code>avg_session_sec</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Seconds, not "1m 25s".</td></tr>
+    <tr><td>11</td><td><code>conversions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Key events / conversions.</td></tr>
+  </tbody>
+</table>
+<pre><code>-- CSV header
+date,country_code,source,sessions,users,new_users,pageviews,bounce_rate,avg_session_sec,conversions
+2026-11-20,IN,Organic Search,1184,942,584,2961,0.4380,186,24</code></pre>
+
+<h3>5.5 <code>web_pages</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>path</code></td><td>text</td><td><span class="tag req">required</span></td><td>Path only, e.g. <code>/products/solar-pumping-systems</code>.</td></tr>
+    <tr><td>3</td><td><code>title</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>4</td><td><code>page_type</code></td><td>text</td><td><span class="tag req">required</span></td><td>Home, Product, Landing Page, Blog, Resource, Case Study, Tool, Conversion.</td></tr>
+    <tr><td>5</td><td><code>pageviews</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Period total, not daily.</td></tr>
+    <tr><td>6</td><td><code>unique_views</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>7</td><td><code>avg_time_sec</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>8</td><td><code>bounce_rate</code></td><td>numeric(5,4)</td><td><span class="tag opt">default 0</span></td><td>Fraction.</td></tr>
+    <tr><td>9</td><td><code>conversions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>10</td><td><code>load_time_ms</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Milliseconds.</td></tr>
+  </tbody>
+</table>
+<div class="note">This table has no date column: it holds the totals for the window you last loaded. Reload it per reporting window (truncate then insert) so it never mixes periods.</div>
+
+<h3>5.6 <code>seo_keywords</code> — Search Console</h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>keyword</code></td><td>text</td><td><span class="tag req">required</span></td><td>Lowercase query.</td></tr>
+    <tr><td>3</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>4</td><td><code>product_id</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>Map by landing page.</td></tr>
+    <tr><td>5</td><td><code>position</code></td><td>numeric(5,1)</td><td><span class="tag req">required</span></td><td>Average position this window.</td></tr>
+    <tr><td>6</td><td><code>prev_position</code></td><td>numeric(5,1)</td><td><span class="tag req">required</span></td><td>Previous window. Not in the GSC export — keep a snapshot or set equal to <code>position</code>.</td></tr>
+    <tr><td>7</td><td><code>search_volume</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>From a keyword tool; GSC has no volume.</td></tr>
+    <tr><td>8</td><td><code>difficulty</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>0–100.</td></tr>
+    <tr><td>9</td><td><code>clicks</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>10</td><td><code>impressions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>11</td><td><code>url</code></td><td>text</td><td><span class="tag req">required</span></td><td>Landing page.</td></tr>
+  </tbody>
+</table>
+
+<h3>5.7 <code>social_accounts</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>Needed afterwards for the two tables below.</td></tr>
+    <tr><td>2</td><td><code>platform</code></td><td>text</td><td><span class="tag req">required</span></td><td>One of the seven social ids, lowercase.</td></tr>
+    <tr><td>3</td><td><code>name</code></td><td>text</td><td><span class="tag req">required</span></td><td>Profile name.</td></tr>
+    <tr><td>4</td><td><code>handle</code></td><td>text</td><td><span class="tag req">required</span></td><td>Include the <code>@</code>.</td></tr>
+    <tr><td>5</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>Drives the market filter.</td></tr>
+    <tr><td>6</td><td><code>followers</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Current total; the daily table carries history.</td></tr>
+    <tr><td>7</td><td><code>manager_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td><code>team_members.id</code>.</td></tr>
+  </tbody>
+</table>
+<pre><code>insert into public.social_accounts (platform,name,handle,country_code,followers,manager_id)
+values ('instagram','Prakash Pumps India','@prakashpumps','IN',212400,12);</code></pre>
+
+<h3>5.8 <code>social_account_daily</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>account_id</code></td><td>bigint FK</td><td><span class="tag req">required</span></td><td>From <code>social_accounts</code>.</td></tr>
+    <tr><td>3</td><td><code>date</code></td><td>date</td><td><span class="tag req">required</span></td><td>One row per account per day.</td></tr>
+    <tr><td>4</td><td><code>followers</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td><strong>Cumulative total at end of that day</strong>, not the day's gain. The SQL function sums it for date views.</td></tr>
+    <tr><td>5</td><td><code>new_followers</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Net new that day (can be negative).</td></tr>
+    <tr><td>6</td><td><code>impressions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>7</td><td><code>engagements</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Likes + comments + shares + saves.</td></tr>
+  </tbody>
+</table>
+<pre><code>insert into public.social_account_daily (account_id,date,followers,new_followers,impressions,engagements)
+values (4,'2026-11-20',212400,142,106200,6174);</code></pre>
+
+<h3>5.9 <code>social_posts</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>account_id</code></td><td>bigint FK</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>3</td><td><code>platform</code></td><td>text</td><td><span class="tag req">required</span></td><td>Must match the account's platform.</td></tr>
+    <tr><td>4</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>5</td><td><code>campaign_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>Tag organic posts to campaigns where relevant.</td></tr>
+    <tr><td>6</td><td><code>author_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>7</td><td><code>published_at</code></td><td>timestamptz</td><td><span class="tag req">required</span></td><td>For scheduled posts, the planned time.</td></tr>
+    <tr><td>8</td><td><code>content</code></td><td>text</td><td><span class="tag req">required</span></td><td>Caption. Newlines are fine; escape quotes in CSV.</td></tr>
+    <tr><td>9</td><td><code>format</code></td><td>text</td><td><span class="tag req">required</span></td><td>Reel, Carousel, Story, Image, Video, Short, Text, Document, Thread.</td></tr>
+    <tr><td>10</td><td><code>status</code></td><td>text</td><td><span class="tag opt">default Published</span></td><td>Published | Scheduled.</td></tr>
+    <tr><td>11</td><td><code>impressions</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>12</td><td><code>reach</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>13</td><td><code>engagements</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>14</td><td><code>likes</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>15</td><td><code>comments</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+    <tr><td>16</td><td><code>shares</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Shares / reposts.</td></tr>
+    <tr><td>17</td><td><code>clicks</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>Link clicks.</td></tr>
+    <tr><td>18</td><td><code>video_views</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>0 for static posts.</td></tr>
+    <tr><td>19</td><td><code>sentiment</code></td><td>text</td><td><span class="tag opt">default Neutral</span></td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>5.10 <code>leads</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>full_name</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>3</td><td><code>company</code></td><td>text</td><td><span class="tag req">required</span></td><td>Use "Individual" for consumers.</td></tr>
+    <tr><td>4</td><td><code>job_title</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>5</td><td><code>email</code></td><td>text</td><td><span class="tag req">required</span></td><td>Not unique; de-duplicate in the query (section 8).</td></tr>
+    <tr><td>6</td><td><code>phone</code></td><td>text</td><td><span class="tag opt">optional</span></td><td>Keep country code.</td></tr>
+    <tr><td>7</td><td><code>country_code</code></td><td>text FK</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>8</td><td><code>industry</code></td><td>text</td><td><span class="tag req">required</span></td><td>Agriculture, Municipal, Industrial, Infrastructure, Domestic, Renewable.</td></tr>
+    <tr><td>9</td><td><code>source</code></td><td>text</td><td><span class="tag req">required</span></td><td>Google Ads, Meta Ads, LinkedIn, Website, Dealer, Referral, Event.</td></tr>
+    <tr><td>10</td><td><code>campaign_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>Resolve from <code>campaigns.code</code>.</td></tr>
+    <tr><td>11</td><td><code>product_id</code></td><td>text FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>12</td><td><code>stage</code></td><td>text</td><td><span class="tag opt">default New</span></td><td>Funnel values only (section 4.4).</td></tr>
+    <tr><td>13</td><td><code>score</code></td><td>int</td><td><span class="tag opt">default 0</span></td><td>0–100.</td></tr>
+    <tr><td>14</td><td><code>deal_value</code></td><td>numeric(14,2)</td><td><span class="tag opt">default 0</span></td><td>AED.</td></tr>
+    <tr><td>15</td><td><code>owner_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>16</td><td><code>created_at</code></td><td>timestamptz</td><td><span class="tag opt">default now()</span></td><td>Import the real lead date so period filters work.</td></tr>
+    <tr><td>17</td><td><code>last_activity_at</code></td><td>timestamptz</td><td><span class="tag opt">optional</span></td><td>Set from the latest <code>lead_activities.occurred_at</code>.</td></tr>
+  </tbody>
+</table>
+<pre><code>insert into public.leads
+  (full_name,company,job_title,email,phone,country_code,industry,source,campaign_id,product_id,stage,score,deal_value,owner_id,created_at,last_activity_at)
+values ('Ramesh Patil','Patil Agro Farms','Owner','ramesh.patil@example.com','+91 98220 11223','IN','Agriculture','Google Ads',1,'SOL','Qualified',78,4800.00,3,'2026-11-18T09:14:00Z','2026-11-20T11:02:00Z');</code></pre>
+
+<h3>5.11 <code>lead_activities</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>lead_id</code></td><td>bigint FK</td><td><span class="tag req">required</span></td><td>Load leads first.</td></tr>
+    <tr><td>3</td><td><code>activity_type</code></td><td>text</td><td><span class="tag req">required</span></td><td>Call, Email, Meeting, Site visit, WhatsApp, Demo.</td></tr>
+    <tr><td>4</td><td><code>note</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>5</td><td><code>owner_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>6</td><td><code>occurred_at</code></td><td>timestamptz</td><td><span class="tag opt">default now()</span></td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>5.12 <code>team_tasks</code></h3>
+<table>
+  <thead><tr><th>#</th><th>Column</th><th>Type</th><th></th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>id</code></td><td>bigint identity</td><td><span class="tag opt">omit</span></td><td>—</td></tr>
+    <tr><td>2</td><td><code>member_id</code></td><td>bigint FK</td><td><span class="tag req">required</span></td><td>Assignee.</td></tr>
+    <tr><td>3</td><td><code>campaign_id</code></td><td>bigint FK</td><td><span class="tag opt">optional</span></td><td>—</td></tr>
+    <tr><td>4</td><td><code>title</code></td><td>text</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>5</td><td><code>status</code></td><td>text</td><td><span class="tag opt">default To Do</span></td><td>To Do, In Progress, Blocked, Done.</td></tr>
+    <tr><td>6</td><td><code>priority</code></td><td>text</td><td><span class="tag opt">default Medium</span></td><td>Low, Medium, High, Urgent.</td></tr>
+    <tr><td>7</td><td><code>due_date</code></td><td>date</td><td><span class="tag req">required</span></td><td>—</td></tr>
+    <tr><td>8</td><td><code>completed_at</code></td><td>date</td><td><span class="tag opt">optional</span></td><td>Set only when Done.</td></tr>
+    <tr><td>9</td><td><code>hours_logged</code></td><td>numeric</td><td><span class="tag opt">default 0</span></td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h2 class="page-break">6. Per-platform field mapping</h2>
+<p>Each table below maps the export column on the left to the database column on the right. Rename your headers to the right-hand names before importing, or keep the export and map in a <code>select</code>.</p>
+
+<h3>6.1 Google Ads → <code>channel_daily_metrics</code> (platform <code>google_ads</code>)</h3>
+<table>
+  <thead><tr><th>Google Ads export field</th><th>Column</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Day / Date</td><td><code>date</code></td><td><code>YYYY-MM-DD</code>.</td></tr>
+    <tr><td>Campaign</td><td><code>campaign_id</code></td><td>Join to <code>campaigns.code</code> through your naming convention; keep a lookup sheet.</td></tr>
+    <tr><td>Country / Region (segment)</td><td><code>country_code</code></td><td>ISO-2 of the 14 markets.</td></tr>
+    <tr><td>—</td><td><code>platform</code></td><td>Literal <code>google_ads</code>.</td></tr>
+    <tr><td>Impressions</td><td><code>impressions</code></td><td>Strip separators.</td></tr>
+    <tr><td>Clicks</td><td><code>clicks</code></td><td>—</td></tr>
+    <tr><td>Cost</td><td><code>spend</code></td><td>Convert account currency to AED first.</td></tr>
+    <tr><td>Conversions</td><td><code>conversions</code></td><td>Use "Conversions", not "All conversions", for consistency.</td></tr>
+    <tr><td>Leads (custom column)</td><td><code>leads</code></td><td>Leave 0 if you attribute leads in the CRM instead.</td></tr>
+    <tr><td>Conv. value</td><td><code>revenue</code></td><td>Pipeline value, not closed revenue, if that is what you track.</td></tr>
+  </tbody>
+</table>
+
+<h3>6.2 Meta Ads → <code>channel_daily_metrics</code> (platform <code>meta_ads</code>)</h3>
+<table>
+  <thead><tr><th>Meta export field</th><th>Column</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Reporting starts</td><td><code>date</code></td><td>Meta exports in account timezone; normalise to one timezone for all platforms.</td></tr>
+    <tr><td>Campaign name</td><td><code>campaign_id</code></td><td>—</td></tr>
+    <tr><td>Country (breakdown)</td><td><code>country_code</code></td><td>—</td></tr>
+    <tr><td>—</td><td><code>platform</code></td><td>Literal <code>meta_ads</code> — Facebook and Instagram placements both go here.</td></tr>
+    <tr><td>Impressions</td><td><code>impressions</code></td><td>—</td></tr>
+    <tr><td>Link clicks</td><td><code>clicks</code></td><td>Not "Clicks (all)".</td></tr>
+    <tr><td>Amount spent (AED)</td><td><code>spend</code></td><td>If the account is not in AED, convert and note the FX rate used.</td></tr>
+    <tr><td>Results / Leads</td><td><code>conversions</code> and <code>leads</code></td><td>Same number in both is acceptable for lead campaigns.</td></tr>
+    <tr><td>Purchase conversion value</td><td><code>revenue</code></td><td>0 for pure lead gen.</td></tr>
+  </tbody>
+</table>
+
+<h3>6.3 LinkedIn Ads → <code>channel_daily_metrics</code> (platform <code>linkedin_ads</code>)</h3>
+<table>
+  <thead><tr><th>LinkedIn export field</th><th>Column</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Start date</td><td><code>date</code></td><td>LinkedIn often reports in UTC; keep it.</td></tr>
+    <tr><td>Campaign name</td><td><code>campaign_id</code></td><td>—</td></tr>
+    <tr><td>Location</td><td><code>country_code</code></td><td>—</td></tr>
+    <tr><td>—</td><td><code>platform</code></td><td>Literal <code>linkedin_ads</code>.</td></tr>
+    <tr><td>Impressions</td><td><code>impressions</code></td><td>—</td></tr>
+    <tr><td>Clicks</td><td><code>clicks</code></td><td>—</td></tr>
+    <tr><td>Total spent</td><td><code>spend</code></td><td>LinkedIn CPC is high; check the spend sanity query (7.5).</td></tr>
+    <tr><td>Conversions / One-click leads</td><td><code>conversions</code>, <code>leads</code></td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>6.4 YouTube Ads → <code>channel_daily_metrics</code> (platform <code>youtube_ads</code>)</h3>
+<table>
+  <thead><tr><th>Export field</th><th>Column</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Date</td><td><code>date</code></td><td>—</td></tr>
+    <tr><td>Campaign</td><td><code>campaign_id</code></td><td>—</td></tr>
+    <tr><td>Country</td><td><code>country_code</code></td><td>—</td></tr>
+    <tr><td>—</td><td><code>platform</code></td><td>Literal <code>youtube_ads</code>.</td></tr>
+    <tr><td>Impressions, Clicks, Cost, Conversions</td><td>same names</td><td>Cost per view campaigns still report impressions.</td></tr>
+  </tbody>
+</table>
+<div class="note"><strong>Never</strong> put organic YouTube channel numbers in <code>channel_daily_metrics</code>. Organic video views belong in <code>social_posts.video_views</code> and <code>social_account_daily</code>.</div>
+
+<h3>6.5 GA4 → <code>web_daily_metrics</code></h3>
+<table>
+  <thead><tr><th>GA4 field</th><th>Column</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Date</td><td><code>date</code></td><td>Use the property timezone, not the browser's.</td></tr>
+    <tr><td>Country</td><td><code>country_code</code></td><td>Drop rows outside the 14 markets or map them to the nearest.</td></tr>
+    <tr><td>Session source / medium</td><td><code>source</code></td><td><code>google / organic</code> → Organic Search · <code>google / cpc</code> → Paid Search · <code>facebook / paid</code>, <code>instagram / paid</code> → Paid Social · <code>(direct) / (none)</code> → Direct · everything else with a referrer → Referral · <code>email</code> → Email.</td></tr>
+    <tr><td>Sessions</td><td><code>sessions</code></td><td>—</td></tr>
+    <tr><td>Total users</td><td><code>users</code></td><td>—</td></tr>
+    <tr><td>New users</td><td><code>new_users</code></td><td>—</td></tr>
+    <tr><td>Views / Screen page views</td><td><code>pageviews</code></td><td>—</td></tr>
+    <tr><td>Bounce rate</td><td><code>bounce_rate</code></td><td>GA4 shows 43.8% → store <code>0.438</code>.</td></tr>
+    <tr><td>Average session duration</td><td><code>avg_session_sec</code></td><td>Convert <code>0:03:06</code> → <code>186</code>.</td></tr>
+    <tr><td>Key events / Conversions</td><td><code>conversions</code></td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>6.6 Search Console → <code>seo_keywords</code></h3>
+<table>
+  <thead><tr><th>GSC field</th><th>Column</th><th>Rule</th></tr></thead>
+  <tbody>
+    <tr><td>Query</td><td><code>keyword</code></td><td>Lowercase; strip branded queries if you report non-brand separately.</td></tr>
+    <tr><td>Country</td><td><code>country_code</code></td><td>Use the country filter in the GSC UI, not the "countries" dimension, to keep one row per keyword.</td></tr>
+    <tr><td>Position</td><td><code>position</code></td><td>—</td></tr>
+    <tr><td>(previous export)</td><td><code>prev_position</code></td><td>Required: copy from your last snapshot, or set equal to <code>position</code>.</td></tr>
+    <tr><td>—</td><td><code>search_volume</code>, <code>difficulty</code></td><td>From your keyword tool; 0 if unavailable.</td></tr>
+    <tr><td>Clicks, Impressions</td><td><code>clicks</code>, <code>impressions</code></td><td>—</td></tr>
+    <tr><td>Landing page (top page)</td><td><code>url</code></td><td>Path is enough.</td></tr>
+    <tr><td>Landing page → product</td><td><code>product_id</code></td><td>Map by URL prefix.</td></tr>
+  </tbody>
+</table>
+
+<h3>6.7 Organic social → <code>social_accounts</code>, <code>social_account_daily</code>, <code>social_posts</code></h3>
+<table>
+  <thead><tr><th>Source</th><th>Daily metrics</th><th>Post metrics</th></tr></thead>
+  <tbody>
+    <tr><td>Meta Business Suite (Facebook Page + Instagram)</td><td>Page/profile impressions, engaged users, net new follows → <code>impressions</code>, <code>engagements</code>, <code>new_followers</code>, <code>followers</code></td><td>Post impressions, reach, reactions/likes, comments, shares, saves, link clicks, video views → <code>social_posts</code></td></tr>
+    <tr><td>LinkedIn page analytics</td><td>Impressions, unique impressions, reactions, comments, reposts, new followers</td><td>Impressions, reactions, comments, reposts, link clicks</td></tr>
+    <tr><td>YouTube Studio</td><td>Views → <code>impressions</code>; likes + comments → <code>engagements</code>; subscribers gained → <code>new_followers</code></td><td>Views → <code>video_views</code>; likes, comments, shares</td></tr>
+    <tr><td>X Analytics</td><td>Impressions, engagements, new follows</td><td>Impressions, likes, replies → <code>comments</code>, reposts → <code>shares</code>, link clicks</td></tr>
+    <tr><td>Snapchat</td><td>Story views, impressions, shares, new follows</td><td>Story views, screenshots → <code>shares</code></td></tr>
+    <tr><td>TikTok</td><td>Video views, profile views, new followers</td><td>Video views, likes, comments, shares, saves</td></tr>
+  </tbody>
+</table>
+<div class="danger"><strong>Data-model gap.</strong> <code>social_account_daily</code> stores only four metrics (<code>followers</code>, <code>new_followers</code>, <code>impressions</code>, <code>engagements</code>). The platform chips in the UI (likes, comments, shares, saves, story views, video views, clicks, reach) have nowhere to land. Section 9 adds those columns — until then those chips read zero even with real daily rows.</div>
+
+<h3>6.8 CRM export → <code>leads</code></h3>
+<table>
+  <thead><tr><th>CRM field (HubSpot / Zoho / Salesforce)</th><th>Column</th></tr></thead>
+  <tbody>
+    <tr><td>First name + Last name</td><td><code>full_name</code> (concatenate)</td></tr>
+    <tr><td>Company / Account name</td><td><code>company</code></td></tr>
+    <tr><td>Job title</td><td><code>job_title</code></td></tr>
+    <tr><td>Email</td><td><code>email</code></td></tr>
+    <tr><td>Phone</td><td><code>phone</code></td></tr>
+    <tr><td>Country</td><td><code>country_code</code></td></tr>
+    <tr><td>Industry</td><td><code>industry</code></td></tr>
+    <tr><td>Original source / Lead source</td><td><code>source</code></td></tr>
+    <tr><td>Campaign / UTM campaign</td><td><code>campaign_id</code> via <code>campaigns.code</code></td></tr>
+    <tr><td>Product interest</td><td><code>product_id</code></td></tr>
+    <tr><td>Lifecycle stage / Deal stage</td><td><code>stage</code> (map to the seven funnel values)</td></tr>
+    <tr><td>Lead score</td><td><code>score</code></td></tr>
+    <tr><td>Deal amount</td><td><code>deal_value</code></td></tr>
+    <tr><td>Lead owner</td><td><code>owner_id</code> via email → <code>team_members.email</code></td></tr>
+    <tr><td>Create date</td><td><code>created_at</code></td></tr>
+    <tr><td>Last activity date</td><td><code>last_activity_at</code></td></tr>
+  </tbody>
+</table>
+
+<h2 class="page-break">7. Validation queries</h2>
+<p>Run these in the SQL editor after every load. Each one should return zero rows unless stated otherwise.</p>
+
+<h4>7.1 Row counts and date coverage</h4>
+<pre><code>select 'channel_daily_metrics' t, count(*) rows, min(date) first_day, max(date) last_day from public.channel_daily_metrics
+union all select 'web_daily_metrics', count(*), min(date), max(date) from public.web_daily_metrics
+union all select 'social_account_daily', count(*), min(date), max(date) from public.social_account_daily
+union all select 'social_posts', count(*), min(published_at::date), max(published_at::date) from public.social_posts
+union all select 'leads', count(*), min(created_at::date), max(created_at::date) from public.leads
+union all select 'team_tasks', count(*), min(due_date), max(due_date) from public.team_tasks
+order by 1;</code></pre>
+
+<h4>7.2 Orphaned foreign keys (must be 0)</h4>
+<pre><code>select 'channel.country' check, count(*) from public.channel_daily_metrics m
+  left join public.countries c on c.code = m.country_code where c.code is null
+union all
+select 'channel.campaign', count(*) from public.channel_daily_metrics m
+  left join public.campaigns c on c.id = m.campaign_id where c.id is null
+union all
+select 'social_daily.account', count(*) from public.social_account_daily d
+  left join public.social_accounts a on a.id = d.account_id where a.id is null
+union all
+select 'lead.country', count(*) from public.leads l
+  left join public.countries c on c.code = l.country_code where c.code is null
+union all
+select 'task.member', count(*) from public.team_tasks t
+  left join public.team_members m on m.id = t.member_id where m.id is null;</code></pre>
+
+<h4>7.3 Duplicate daily keys (must return no rows)</h4>
+<pre><code>select date, campaign_id, country_code, platform, count(*) n
+from public.channel_daily_metrics
+group by 1,2,3,4 having count(*) &gt; 1
+order by n desc;
+
+select account_id, date, count(*) n
+from public.social_account_daily
+group by 1,2 having count(*) &gt; 1
+order by n desc;
+
+select date, country_code, source, count(*) n
+from public.web_daily_metrics
+group by 1,2,3 having count(*) &gt; 1
+order by n desc;</code></pre>
+
+<h4>7.4 Unknown platform values (must return no rows)</h4>
+<pre><code>select distinct platform from public.channel_daily_metrics
+where platform not in ('google_ads','meta_ads','linkedin_ads','youtube_ads');
+
+select distinct platform from public.social_accounts
+where platform not in ('facebook','instagram','linkedin','youtube','x','snapchat','tiktok');</code></pre>
+
+<h4>7.5 Spend against budget (eyeball, not pass/fail)</h4>
+<pre><code>select c.code, c.name, c.budget, round(sum(m.spend),2) spend,
+       round(100 * sum(m.spend) / nullif(c.budget,0), 1) pct_of_budget,
+       round(sum(m.impressions)::numeric / nullif(sum(m.clicks),0), 1) impr_per_click
+from public.campaigns c
+join public.channel_daily_metrics m on m.campaign_id = c.id
+where m.date between current_date - 30 and current_date
+group by c.id, c.code, c.name, c.budget
+order by pct_of_budget desc;</code></pre>
+
+<h4>7.6 Rows that will render as zero</h4>
+<pre><code>select count(*) from public.channel_daily_metrics
+where impressions = 0 and clicks = 0 and spend = 0;
+
+select count(*) from public.social_account_daily
+where impressions = 0 and engagements = 0 and new_followers = 0;</code></pre>
+
+<h4>7.7 Social sanity checks</h4>
+<pre><code>-- engagement rate should sit between 0 and 1 for organic social
+select a.name, d.date, d.engagements, d.impressions,
+       round(d.engagements::numeric / nullif(d.impressions,0), 3) rate
+from public.social_account_daily d join public.social_accounts a on a.id = d.account_id
+where d.impressions &gt; 0
+  and d.engagements::numeric / d.impressions &gt; 1
+order by rate desc limit 20;
+
+-- follower totals should be close to the account's current figure on the last day
+select a.name, a.followers, d.followers last_day_followers, d.date
+from public.social_accounts a
+join lateral (select followers, date from public.social_account_daily
+              where account_id = a.id order by date desc limit 1) d on true
+where abs(a.followers - d.followers) &gt; a.followers * 0.05;</code></pre>
+
+<h4>7.8 Missing days in the window</h4>
+<pre><code>with days as (
+  select generate_series(current_date - 29, current_date, interval '1 day')::date d
+), present as (
+  select distinct date from public.channel_daily_metrics where date &gt;= current_date - 29
+)
+select d from days where d not in (select date from present) order by d;</code></pre>
+
+<h4>7.9 Campaign / platform consistency</h4>
+<pre><code>-- platform rows that the campaign does not declare
+select distinct c.code, m.platform
+from public.channel_daily_metrics m join public.campaigns c on c.id = m.campaign_id
+where not (m.platform = any(c.platforms));</code></pre>
+
+<h2>8. Re-loading without duplicates</h2>
+<p>Loads are usually re-run for the last 7–30 days because platform numbers settle late. Two safe patterns:</p>
+<h3>8.1 Delete the window, then insert</h3>
+<pre><code>begin;
+delete from public.channel_daily_metrics where date between '2026-11-01' and '2026-11-30';
+-- insert the fresh rows here
+commit;</code></pre>
+<h3>8.2 Upsert on a natural key</h3>
+<pre><code>create unique index if not exists channel_daily_key
+  on public.channel_daily_metrics (date, campaign_id, country_code, platform);
+
+insert into public.channel_daily_metrics
+  (date,campaign_id,country_code,platform,impressions,clicks,spend,conversions,leads,revenue)
+values ('2026-11-20',1,'IN','google_ads',41200,1854,812.40,96,67,18400.00)
+on conflict (date, campaign_id, country_code, platform) do update set
+  impressions = excluded.impressions, clicks = excluded.clicks, spend = excluded.spend,
+  conversions = excluded.conversions, leads = excluded.leads, revenue = excluded.revenue;</code></pre>
+<p class="small">The same pattern works for <code>social_account_daily (account_id, date)</code> and <code>web_daily_metrics (date, country_code, source)</code>. The unique indexes are also what makes the duplicate checks in 7.3 impossible to fail.</p>
+
+<h2 class="page-break">9. Making <code>/social</code> read real data</h2>
+<p>Today the Social module is the only screen still fed by generated fixtures. The components are already shaped like the database, so the switch is contained: add the missing metric columns, add one data module, and replace the fixture imports.</p>
+
+<h3>9.1 What is missing in the schema</h3>
+<table>
+  <thead><tr><th>Field the UI needs</th><th><code>social_account_daily</code></th><th><code>social_posts</code></th></tr></thead>
+  <tbody>
+    <tr><td>followers, new_followers</td><td>present</td><td>n/a</td></tr>
+    <tr><td>impressions, engagements</td><td>present</td><td>present</td></tr>
+    <tr><td>reach</td><td><strong>missing</strong></td><td>present</td></tr>
+    <tr><td>likes, comments, shares, clicks</td><td><strong>missing</strong></td><td>present</td></tr>
+    <tr><td>saves</td><td><strong>missing</strong></td><td><strong>missing</strong></td></tr>
+    <tr><td>story_views, video_views</td><td><strong>missing</strong></td><td><strong>missing</strong> (only video_views)</td></tr>
+  </tbody>
+</table>
+
+<h3>9.2 Migration 0011 — add the columns</h3>
+<pre><code>-- drizzle/migrations/0011_social_metric_columns.sql
+alter table public.social_account_daily
+  add column if not exists reach       int not null default 0,
+  add column if not exists likes       int not null default 0,
+  add column if not exists comments    int not null default 0,
+  add column if not exists shares      int not null default 0,
+  add column if not exists saves       int not null default 0,
+  add column if not exists story_views int not null default 0,
+  add column if not exists video_views int not null default 0,
+  add column if not exists clicks      int not null default 0;
+
+alter table public.social_posts
+  add column if not exists saves       int not null default 0,
+  add column if not exists story_views int not null default 0;
+
+create unique index if not exists social_account_daily_key
+  on public.social_account_daily (account_id, date);
+
+-- keep the aggregate consistent with the parts
+create or replace function public.social_breakdown(
+  p_dim text, p_from date, p_to date,
+  p_platforms text[] default null, p_countries text[] default null
+) returns table (key text, impressions bigint, reach bigint, engagements bigint,
+                 likes bigint, comments bigint, shares bigint, saves bigint,
+                 story_views bigint, video_views bigint, clicks bigint,
+                 new_followers bigint, followers bigint)
+language sql stable security invoker set search_path = public
+as $$
+  with base as (
+    select d.*, a.platform, a.country_code
+    from public.social_account_daily d
+    join public.social_accounts a on a.id = d.account_id
+    where d.date between p_from and p_to
+      and (p_platforms is null or a.platform = any(p_platforms))
+      and (p_countries is null or a.country_code = any(p_countries))
+  ), last_day as (select max(date) d from base)
+  select
+    case p_dim
+      when 'date' then b.date::text
+      when 'week' then date_trunc('week', b.date)::date::text
+      when 'platform' then b.platform
+      when 'account' then b.account_id::text
+      else 'all'
+    end,
+    sum(b.impressions)::bigint, sum(b.reach)::bigint, sum(b.engagements)::bigint,
+    sum(b.likes)::bigint, sum(b.comments)::bigint, sum(b.shares)::bigint,
+    sum(b.saves)::bigint, sum(b.story_views)::bigint, sum(b.video_views)::bigint,
+    sum(b.clicks)::bigint, sum(b.new_followers)::bigint,
+    case when p_dim = 'date' then sum(b.followers)::bigint
+         else (sum(b.followers) filter (where b.date = (select d from last_day)))::bigint end
+  from base b group by 1 order by 1
+$$;</code></pre>
+<div class="note">The existing function signature changes, so drop the old one first if Postgres refuses: <code>drop function public.social_breakdown(text, date, date, text[], text[]);</code>. Nothing else in the app calls it yet.</div>
+
+<h3>9.3 One data module, same types</h3>
+<pre><code>// src/lib/social-data.ts
+import { supabase } from "@/integrations/supabase/client";
+import { PLATFORM_META, type AccountSnapshot, type Metrics, type PlatformId } from "./social-platforms";
+
+const METRIC_COLUMNS =
+  "impressions,reach,engagements,likes,comments,shares,saves,story_views,video_views,clicks,new_followers";
+
+export async function fetchAccountSnapshots(
+  from: string, to: string, countries: string[], platform?: PlatformId,
+): Promise&lt;AccountSnapshot[]&gt; {
+  let query = supabase
+    .from("social_account_daily")
+    .select(`date,followers,${METRIC_COLUMNS},social_accounts!inner(id,platform,name,handle,country_code)`)
+    .gte("date", from).lte("date", to);
+  if (platform) query = query.eq("social_accounts.platform", platform);
+  if (countries.length) query = query.in("social_accounts.country_code", countries);
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  const byAccount = new Map&lt;string, AccountSnapshot&gt;();
+  for (const row of data ?? []) {
+    const a = row.social_accounts as unknown as {
+      id: number; platform: PlatformId; name: string; handle: string; country_code: string;
+    };
+    const id = String(a.id);
+    const acc = byAccount.get(id) ?? {
+      id, platform: a.platform, name: a.name, handle: a.handle,
+      countryCode: a.country_code ?? "", followers: 0, engagementRate: 0, growthPct: 0,
+      impressions: 0, reach: 0, engagements: 0, likes: 0, comments: 0,
+      shares: 0, saves: 0, storyViews: 0, videoViews: 0, clicks: 0, newFollowers: 0,
+    };
+    const m = acc as AccountSnapshot &amp; Metrics;
+    for (const key of ["impressions","reach","engagements","likes","comments","shares",
+                       "saves","clicks","newFollowers"] as const) m[key] += row[key] ?? 0;
+    m.storyViews += row.story_views ?? 0;
+    m.videoViews += row.video_views ?? 0;
+    // followers is a cumulative total: keep the latest day's figure
+    if (row.date &gt;= (acc as { _lastDate?: string })._lastDate ?? "") {
+      acc.followers = row.followers ?? 0;
+      (acc as { _lastDate?: string })._lastDate = row.date;
+    }
+    byAccount.set(id, acc);
+  }
+
+  return [...byAccount.values()].map((a) =&gt; ({
+    ...a,
+    engagementRate: a.impressions ? a.engagements / a.impressions : 0,
+    growthPct: a.followers ? a.newFollowers / a.followers : 0,
+  }));
+}</code></pre>
+
+<h3>9.4 Files to change</h3>
+<table>
+  <thead><tr><th>File</th><th>Change</th></tr></thead>
+  <tbody>
+    <tr><td><code>src/lib/social-platforms.ts</code></td><td>Keep <code>PLATFORM_META</code>, <code>PLATFORM_ORDER</code> and the types; delete the generators (<code>accountSnapshots</code>, <code>trendByPlatform</code>, <code>postsInRange</code>, <code>DEMO_POSTS</code>, <code>ACCOUNTS</code>).</td></tr>
+    <tr><td><code>src/lib/social-data.ts</code> (new)</td><td>Queries above plus <code>fetchPosts</code>, <code>fetchTrend</code>, <code>fetchAccounts</code>.</td></tr>
+    <tr><td><code>src/components/app/social-platform-view.tsx</code></td><td>Replace the <code>useMemo(() =&gt; accountSnapshots(...))</code> blocks with <code>useQuery</code> calls; the JSX and column definitions stay as they are.</td></tr>
+    <tr><td><code>src/routes/_authenticated/social.index.tsx</code></td><td>Drop <code>&lt;DemoNote /&gt;</code>; add a loading and an empty state per tab.</td></tr>
+    <tr><td><code>src/routes/_authenticated/social.$postId.tsx</code></td><td>Read the post by id from <code>social_posts</code>; ids become numeric strings.</td></tr>
+    <tr><td><code>src/lib/api.ts</code></td><td>Optional: reuse <code>social_breakdown</code> for the KPI tiles so the headline numbers come from one SQL pass instead of client-side sums.</td></tr>
+  </tbody>
+</table>
+
+<h3>9.5 Order of work</h3>
+<ol>
+  <li>Apply migration 0011 (SQL editor or <code>drizzle-kit push</code>).</li>
+  <li>Load <code>social_accounts</code>, then <code>social_account_daily</code> with the new columns, then <code>social_posts</code>.</li>
+  <li>Add <code>social-data.ts</code> and switch the two components. Keep the fixture file until the DB screens match, then delete the generators.</li>
+  <li>Check the four numbers against the source platforms for one day: followers, impressions, engagements, new followers.</li>
+  <li>Only then remove <code>DemoNote</code>, so no screen silently mixes fixtures and live rows.</li>
+</ol>
+<div class="ok"><strong>Definition of done:</strong> every social tab shows data that changes when you load a new day, the empty state appears for a market with no accounts, and the KPI totals equal <code>select sum(impressions), sum(engagements) …</code> for the same window.</div>
+
+<h2>10. Troubleshooting</h2>
+<table>
+  <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
+  <tbody>
+    <tr><td><code>violates foreign key constraint</code></td><td>Country, campaign, product or member key does not exist.</td><td>Load in the order of section 2; check section 4 for the exact allowed values.</td></tr>
+    <tr><td><code>invalid input syntax for type numeric</code></td><td>Thousands separators, currency symbols, or comma decimals.</td><td>Use <code>18400.50</code>; strip <code>₹ د.إ $ ,</code> and spaces in the spreadsheet before export.</td></tr>
+    <tr><td><code>invalid input syntax for type date</code></td><td><code>20/11/2026</code> or an Excel serial number.</td><td>Format the column as text <code>YYYY-MM-DD</code> before saving the CSV.</td></tr>
+    <tr><td>"column not found" on import</td><td>UTF-8 BOM or a display name instead of the DB column name.</td><td>Save without BOM; rename headers to the snake_case names in section 5.</td></tr>
+    <tr><td>Charts render but all zero</td><td>Rows exist for a different date window, or the platform string is not canonical.</td><td>Run 7.1 and 7.4; remember <code>metrics_breakdown</code> filters on the date range in the header.</td></tr>
+    <tr><td>Numbers are double what they should be</td><td>Two rows for the same day/campaign/country/platform.</td><td>Run 7.3, delete the duplicates, add the unique index in 8.2.</td></tr>
+    <tr><td>Social tabs empty after loading</td><td>Platform value outside the seven ids, or <code>country_code</code> missing so the market filter excludes the row.</td><td>Run the second query in 7.4; set the account's country.</td></tr>
+    <tr><td>Signed-in user sees nothing</td><td>RLS is on for every table; reads require an authenticated session.</td><td>Sign in through the app. Loading data is done as the service role in the dashboard, which bypasses RLS.</td></tr>
+    <tr><td>Import succeeds but the app is unchanged</td><td>Browser cache or an old build.</td><td>Hard refresh; redeploy if you changed code.</td></tr>
+  </tbody>
+</table>
+
+<p class="small" style="margin-top:18px">Sources of truth: <code>drizzle/migrations/0000_auth_profiles_roles.sql</code> … <code>0010_restrict_role_writes_and_lead_reads.sql</code>, <code>src/lib/social-platforms.ts</code>, <code>src/components/app/social-platform-view.tsx</code>. If a column is added later, update section 5 and the CSV header order together.</p>
+
+</body>
+</html>

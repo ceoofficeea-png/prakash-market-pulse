@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Publishing the Prakash Pump updates to GitHub and Lovable</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 10pt; line-height: 1.55; color: #16202b; margin: 0; }
+  h1 { font-size: 22pt; margin: 0 0 4px; letter-spacing: -0.4px; color: #0f2a4a; }
+  h2 { font-size: 13.5pt; margin: 22px 0 8px; color: #0f2a4a; border-bottom: 2px solid #cfe0f2; padding-bottom: 4px; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 14px 0 5px; color: #123a63; page-break-after: avoid; }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 0 0 9px; padding-left: 20px; }
+  li { margin-bottom: 4px; }
+  code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.6pt; background: #eef3f9; padding: 1px 4px; border-radius: 3px; color: #123a63; }
+  pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.4pt; line-height: 1.5; background: #f5f8fc; border: 1px solid #d6e2ef; border-left: 3px solid #2f6fb2; border-radius: 4px; padding: 9px 11px; margin: 0 0 10px; white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
+  pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 8.8pt; }
+  th, td { border: 1px solid #d6e2ef; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #eaf1f9; font-weight: 600; color: #0f2a4a; }
+  tbody tr:nth-child(even) { background: #fafcfe; }
+  tr { page-break-inside: avoid; }
+  .cover { border: 1px solid #d6e2ef; border-left: 6px solid #2f6fb2; background: #f7fafd; padding: 14px 16px; border-radius: 6px; margin-bottom: 16px; }
+  .cover .sub { font-size: 10.5pt; color: #4b6076; margin: 0; }
+  .meta { font-size: 8.4pt; color: #62788f; margin-top: 8px; }
+  .note { background: #fff8e8; border: 1px solid #f0dcae; border-radius: 5px; padding: 9px 12px; margin: 0 0 10px; font-size: 9pt; page-break-inside: avoid; }
+  .danger { background: #fdf0ef; border: 1px solid #f0c9c4; border-radius: 5px; padding: 9px 12px; margin: 0 0 10px; font-size: 9pt; page-break-inside: avoid; }
+  .ok { background: #eef8f1; border: 1px solid #c4e3cd; border-radius: 5px; padding: 9px 12px; margin: 0 0 10px; font-size: 9pt; page-break-inside: avoid; }
+  .step { background: #eaf1f9; color: #0f2a4a; font-weight: 700; border-radius: 50%; width: 20px; height: 20px; display: inline-block; text-align: center; line-height: 20px; font-size: 9pt; margin-right: 6px; }
+  .page-break { page-break-before: always; }
+  .small { font-size: 8.4pt; color: #55697e; }
+  .toc { columns: 2; column-gap: 22px; font-size: 9.2pt; margin-bottom: 6px; }
+  .toc div { margin-bottom: 3px; }
+</style>
+</head>
+<body>
+
+<h1>Publishing the updates to GitHub and Lovable</h1>
+<div class="cover">
+  <p class="sub">Step-by-step instructions to commit the login-page branding change, push it to GitHub, and let Lovable pick it up in the live project.</p>
+  <div class="meta">
+    Repository branch: <code>freebuff/marketing-crm-technical-audit-request</code><br />
+    Changes covered: login hero image, PRAKASH PUMP logo on the sign-in screen · Guide version 1.0 · 27 November 2026
+  </div>
+</div>
+
+<h2>What is in this change</h2>
+<table>
+  <thead><tr><th>File</th><th>Change</th></tr></thead>
+  <tbody>
+    <tr><td><code>src/assets/auth-hero.webp</code></td><td>New login hero: the Prakash Pump product range (submersible, monoblock, solar). Replaces <code>auth-hero.jpg</code>.</td></tr>
+    <tr><td><code>src/assets/prakash-logo.webp</code></td><td>New PRAKASH PUMP logo, used on the sign-in screen.</td></tr>
+    <tr><td><code>src/routes/auth.tsx</code></td><td>Hero panel rebuilt around the two images; brand block uses the logo; old <code>LogoMark</code> import removed.</td></tr>
+  </tbody>
+</table>
+<div class="note">Both images are committed as files inside <code>src/assets</code>, so Lovable receives them with the code. Nothing is linked from an outside host, and no environment variable changes are needed.</div>
+
+<h2>Part A — Publish to GitHub</h2>
+
+<h3><span class="step">1</span>Open a terminal in the project folder</h3>
+<p>In VS Code: <strong>Terminal → New Terminal</strong>. In GitHub Desktop: <strong>Repository → Open in Command Prompt</strong> (or press <code>Ctrl</code> + <code>`</code> in VS Code).</p>
+<pre><code>cd "C:\Users\Rahul.shekhawat\path\to\your-project"
+git status
+git remote -v</code></pre>
+<p>You should see the branch name <code>freebuff/marketing-crm-technical-audit-request</code> and the three changed files above. If the branch is different, do not switch branches yet — note the name and continue; the same commands work on whichever branch Lovable is connected to.</p>
+<div class="note"><strong>If <code>git remote -v</code> prints nothing</strong>, this copy of the project has no GitHub remote yet. Add it once with the URL from the Lovable project's GitHub panel:
+<pre style="margin-top:6px"><code>git remote add origin https://github.com/&lt;your-account&gt;/&lt;your-repo&gt;.git
+git fetch origin</code></pre>
+Then continue. Without a remote, <code>git push</code> cannot work and Lovable will never see the commit.</div>
+
+<h3><span class="step">2</span>Check nothing secret is about to be committed</h3>
+<pre><code>git status --short
+git diff --stat</code></pre>
+<div class="danger">The list must <strong>not</strong> contain <code>.env</code>, <code>.env.local</code>, or any file with keys. If one appears, add it to <code>.gitignore</code> before continuing:
+<pre style="margin-top:6px"><code>echo ".env" &gt;&gt; .gitignore
+echo ".env.local" &gt;&gt; .gitignore</code></pre>
+</div>
+
+<h3><span class="step">3</span>Stage and commit</h3>
+<pre><code>git add src/assets/auth-hero.webp src/assets/prakash-logo.webp src/routes/auth.tsx
+git rm --cached src/assets/auth-hero.jpg 2&gt;NUL
+git rm src/assets/auth-hero.jpg
+git commit -m "Use the Prakash Pump product range and logo on the login screen."</code></pre>
+<p class="small">On macOS or Linux the <code>2&gt;NUL</code> part is unnecessary; just run <code>git rm src/assets/auth-hero.jpg</code>. If the file was already deleted, git reports "pathspec did not match" and you can ignore that line.</p>
+
+<h3><span class="step">4</span>Push to GitHub</h3>
+<pre><code>git push origin HEAD</code></pre>
+<p>This pushes your current branch to the same branch name on GitHub. The first push asks for credentials: use GitHub Desktop's built-in sign-in, or a personal access token as the password.</p>
+<div class="note"><strong>If the push is rejected</strong> with "non-fast-forward", Lovable or another machine has committed to the same branch. Pull first, then push — never force:
+<pre style="margin-top:6px"><code>git pull --rebase origin HEAD
+git push origin HEAD</code></pre>
+</div>
+
+<h3><span class="step">5</span>Confirm on GitHub</h3>
+<ol>
+  <li>Open the repository in a browser → <strong>Commits</strong>. Your commit is at the top.</li>
+  <li>Open <code>src/assets/auth-hero.webp</code> in the file list: GitHub shows the pump range image, not a broken link.</li>
+  <li>If the repository's default branch is <code>main</code> and you committed to a feature branch, open a Pull Request and merge it — Lovable syncs the default branch by default.</li>
+</ol>
+
+<h2 class="page-break">Part B — Get it into Lovable</h2>
+
+<h3><span class="step">6</span>Know which branch Lovable is watching</h3>
+<p>In Lovable, open the project → <strong>GitHub</strong> (the branch chip in the top bar, or Settings → GitHub). It shows the connected repository and branch. This must be the branch you pushed to.</p>
+<ul>
+  <li><strong>Same branch:</strong> continue to step 7. Lovable usually picks the commit up within 1–2 minutes.</li>
+  <li><strong>Different branch:</strong> either push to Lovable's branch, or change the branch in Lovable's GitHub settings. Changing it is safe; nothing is deleted.</li>
+</ul>
+
+<h3><span class="step">7</span>Wait for the sync, then verify the code arrived</h3>
+<ol>
+  <li>Stay in the Lovable editor. A new entry appears in the version history / chat timeline: "Synced from GitHub".</li>
+  <li>Open the file tree and check that <code>src/assets/prakash-logo.webp</code> exists. If it does, the pull succeeded.</li>
+  <li>Open the preview panel and go to the sign-in screen. The hero panel should show the product range above the headline, with the PRAKASH PUMP logo at the top left.</li>
+</ol>
+<div class="note">If nothing appears after 5 minutes: in Lovable's GitHub panel click <strong>Sync</strong> (or disconnect and reconnect the repository). Do not re-paste the code manually — that creates a second copy and the two will drift apart.</div>
+
+<h3><span class="step">8</span>Publish</h3>
+<ol>
+  <li>Lovable's preview is a development build. To update the public URL, click <strong>Publish</strong> (top right) and confirm.</li>
+  <li>Wait for the build to finish, then open the published URL in a private window to bypass cache.</li>
+  <li>Sign out (or use the published URL's <code>/auth</code> route) and confirm the new hero and logo render.</li>
+</ol>
+<div class="ok"><strong>Done when:</strong> the published <code>/auth</code> page shows the pump range photo and the PRAKASH PUMP logo, and the browser console has no 404 for <code>auth-hero.webp</code> or <code>prakash-logo.webp</code>.</div>
+
+<h2>Part C — If something goes wrong</h2>
+<table>
+  <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
+  <tbody>
+    <tr><td>Login page still shows the old photo</td><td>Browser cache, or Lovable has not published.</td><td>Hard refresh (<code>Ctrl</code> + <code>F5</code>) on the published URL; confirm Publish completed.</td></tr>
+    <tr><td>Blank area where the image should be</td><td>Image not committed (only added locally), or a case mismatch in the filename.</td><td><code>git ls-files src/assets</code> — both <code>.webp</code> files must be listed. Filenames are case-sensitive on Lovable's build server.</td></tr>
+    <tr><td>Build fails on Lovable after the sync</td><td>A file referenced but not pushed, or a lockfile conflict.</td><td>Run <code>bun run build</code> locally; if it passes, push the missing file and let Lovable rebuild.</td></tr>
+    <tr><td>Lovable shows "changes from GitHub" repeatedly</td><td>Local and Lovable edits to the same file.</td><td>Pick one source of truth: pull Lovable's version, merge by hand, push once.</td></tr>
+    <tr><td>Push rejected (non-fast-forward)</td><td>Remote has commits you do not have.</td><td><code>git pull --rebase origin HEAD</code>, resolve conflicts, push again. Never <code>--force</code> a branch Lovable writes to.</td></tr>
+    <tr><td>Need to undo the change</td><td>—</td><td><code>git revert &lt;commit-hash&gt;</code> then push; Lovable syncs the revert like any other commit.</td></tr>
+  </tbody>
+</table>
+
+<h2>Part D — Doing it all in GitHub Desktop (no terminal)</h2>
+<ol>
+  <li>Open GitHub Desktop → the repository. The left panel lists the changed files.</li>
+  <li>Tick the two <code>.webp</code> files and <code>src/routes/auth.tsx</code>. Leave anything unrelated unticked.</li>
+  <li>Bottom left: summary <em>"Use the Prakash Pump product range and logo on the login screen."</em> → <strong>Commit to freebuff/marketing-crm-technical-audit-request</strong>.</li>
+  <li>Top bar: <strong>Push origin</strong>.</li>
+  <li>Open Lovable, wait for the sync, then <strong>Publish</strong>.</li>
+</ol>
+
+<h2>Part E — Checklist before you close the laptop</h2>
+<table>
+  <thead><tr><th>✓</th><th>Check</th></tr></thead>
+  <tbody>
+    <tr><td>☐</td><td><code>git status</code> is clean (no uncommitted files left behind)</td></tr>
+    <tr><td>☐</td><td><code>git log --oneline -1</code> shows your commit</td></tr>
+    <tr><td>☐</td><td>GitHub shows the commit on the branch Lovable watches</td></tr>
+    <tr><td>☐</td><td>Lovable's file tree contains both <code>.webp</code> files</td></tr>
+    <tr><td>☐</td><td>Published <code>/auth</code> shows the new hero and logo</td></tr>
+    <tr><td>☐</td><td>No <code>.env</code> or key file in the commit</td></tr>
+  </tbody>
+</table>
+
+<p class="small" style="margin-top:16px">Note on branch names: if your project lives on a different branch (for example <code>main</code>), replace the branch name in the commands with that one. The rule that matters is: <em>the branch you push to must be the branch Lovable is connected to.</em></p>
+
+</body>
+</html>

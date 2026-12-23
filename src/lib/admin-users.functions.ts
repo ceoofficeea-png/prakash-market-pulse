@@ -14,7 +14,7 @@ import {
   setUserRole,
 } from "@/lib/user-admin.server";
 
-const roleEnum = z.enum(["admin", "manager", "analyst", "viewer"]);
+const roleEnum = z.enum(["superuser", "admin", "manager", "analyst", "viewer"]);
 const moduleEnum = z.enum(ALL_MODULE_IDS as [string, ...string[]]);
 
 const createInput = z.object({

@@ -1,6 +1,11 @@
-export type AppRole = "admin" | "manager" | "analyst" | "viewer";
+export type AppRole = "superuser" | "admin" | "manager" | "analyst" | "viewer";
 
 export const ROLES: { id: AppRole; label: string; description: string }[] = [
+  {
+    id: "superuser",
+    label: "Superuser",
+    description: "All access, user groups and system reset",
+  },
   {
     id: "admin",
     label: "Administrator",
@@ -33,20 +38,26 @@ export type Permission =
   | "roles.edit";
 
 const MATRIX: Record<Permission, AppRole[]> = {
-  "campaigns.edit": ["admin", "manager"],
-  "tasks.edit": ["admin", "manager"],
-  "reports.edit": ["admin", "manager"],
-  "social.edit": ["admin", "manager"],
-  "leads.read": ["admin", "manager", "analyst"],
-  "leads.edit": ["admin", "manager", "analyst"],
-  "content.edit": ["admin", "manager", "analyst"],
-  "insights.edit": ["admin", "manager", "analyst"],
-  "admin.access": ["admin"],
-  "connections.edit": ["admin"],
-  "roles.edit": ["admin"],
+  "campaigns.edit": ["superuser", "admin", "manager"],
+  "tasks.edit": ["superuser", "admin", "manager"],
+  "reports.edit": ["superuser", "admin", "manager"],
+  "social.edit": ["superuser", "admin", "manager"],
+  "leads.read": ["superuser", "admin", "manager", "analyst"],
+  "leads.edit": ["superuser", "admin", "manager", "analyst"],
+  "content.edit": ["superuser", "admin", "manager", "analyst"],
+  "insights.edit": ["superuser", "admin", "manager", "analyst"],
+  "admin.access": ["superuser", "admin"],
+  "connections.edit": ["superuser", "admin"],
+  "roles.edit": ["superuser", "admin"],
 };
 
-const RANK: Record<AppRole, number> = { admin: 4, manager: 3, analyst: 2, viewer: 1 };
+const RANK: Record<AppRole, number> = {
+  superuser: 5,
+  admin: 4,
+  manager: 3,
+  analyst: 2,
+  viewer: 1,
+};
 
 /** Highest role a user holds; users with no role row are treated as viewers. */
 export function primaryRole(roles: AppRole[]): AppRole {
@@ -67,7 +78,7 @@ export const canReadLeads = (roles: AppRole[]) => can(roles, "leads.read");
  * every other role needs the ticketed flag saved on `user_module_access`.
  */
 export function canUploadExcel(roles: AppRole[], canUploadFlag?: boolean): boolean {
-  if (roles.includes("admin")) return true;
+  if (roles.includes("superuser") || roles.includes("admin")) return true;
   return canUploadFlag === true;
 }
 
@@ -115,7 +126,7 @@ export function moduleForPath(pathname: string): ModuleId | null {
  * saved yet, which keeps existing accounts (and self sign-ups) fully visible.
  */
 export function allowedModules(modules: string[] | null | undefined, role: AppRole): ModuleId[] {
-  if (role === "admin" || modules == null) return ALL_MODULE_IDS;
+  if (role === "superuser" || role === "admin" || modules == null) return ALL_MODULE_IDS;
   return ALL_MODULE_IDS.filter((id) => modules.includes(id));
 }
 

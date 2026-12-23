@@ -10,7 +10,8 @@ const sheetInput = z.object({
 });
 
 const importInput = z.object({
-  sheets: z.array(sheetInput).min(1).max(30),
+  sheets: z.array(sheetInput).min(1).max(100),
+  fileName: z.string().max(200).optional(),
 });
 
 /**
@@ -32,7 +33,7 @@ export const importMarketingExcelData = createServerFn({ method: "POST" })
         .from("user_roles")
         .select("role")
         .eq("user_id", context.userId);
-      if ((roles ?? []).some((r) => r.role === "admin")) {
+      if ((roles ?? []).some((r) => r.role === "admin" || r.role === "superuser")) {
         permitted = true;
       } else {
         const { data: access } = await context.supabase
@@ -50,5 +51,8 @@ export const importMarketingExcelData = createServerFn({ method: "POST" })
       );
     }
 
-    return importMarketingWorkbook(data.sheets);
+    return importMarketingWorkbook(data.sheets, {
+      fileName: data.fileName,
+      importedBy: context.userId,
+    });
   });

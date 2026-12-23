@@ -55,7 +55,7 @@ function MyWorkspace() {
     {
       label: "Module access",
       value:
-        role === "admin" || modules == null
+        role === "admin" || role === "superuser" || modules == null
           ? "All modules"
           : `${modules.length} of ${GRANTABLE_MODULES.length}`,
     },

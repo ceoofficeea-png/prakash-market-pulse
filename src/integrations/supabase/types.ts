@@ -107,6 +107,77 @@ export type Database = {
         };
         Relationships: [];
       };
+      workbook_imports: {
+        Row: {
+          file_name: string;
+          id: number;
+          imported_at: string;
+          imported_by: string | null;
+          row_count: number;
+          sheet_count: number;
+          summary: Json;
+        };
+        Insert: {
+          file_name?: string;
+          id?: number;
+          imported_at?: string;
+          imported_by?: string | null;
+          row_count?: number;
+          sheet_count?: number;
+          summary?: Json;
+        };
+        Update: {
+          file_name?: string;
+          id?: number;
+          imported_at?: string;
+          imported_by?: string | null;
+          row_count?: number;
+          sheet_count?: number;
+          summary?: Json;
+        };
+        Relationships: [];
+      };
+      workbook_import_rows: {
+        Row: {
+          created_at: string;
+          dataset: string;
+          id: number;
+          import_id: number;
+          provider: string;
+          row_data: Json;
+          row_index: number;
+          sheet_name: string;
+        };
+        Insert: {
+          created_at?: string;
+          dataset: string;
+          id?: number;
+          import_id: number;
+          provider: string;
+          row_data: Json;
+          row_index?: number;
+          sheet_name: string;
+        };
+        Update: {
+          created_at?: string;
+          dataset?: string;
+          id?: number;
+          import_id?: number;
+          provider?: string;
+          row_data?: Json;
+          row_index?: number;
+          sheet_name?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workbook_import_rows_import_id_fkey";
+            columns: ["import_id"];
+            isOneToOne: false;
+            referencedRelation: "workbook_imports";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       api_credentials: {
         Row: {
           access_token: string;
@@ -2195,7 +2266,7 @@ export type Database = {
       };
     };
     Enums: {
-      app_role: "admin" | "manager" | "analyst" | "viewer";
+      app_role: "superuser" | "admin" | "manager" | "analyst" | "viewer";
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -2317,7 +2388,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "manager", "analyst", "viewer"],
+      app_role: ["superuser", "admin", "manager", "analyst", "viewer"],
     },
   },
 } as const;
