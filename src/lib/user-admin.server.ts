@@ -28,23 +28,47 @@ export async function requireRole(
   roles: AppRole[],
   message: string,
 ): Promise<void> {
-  const held = await callerRoles(supabase, userId);
-  if (held.includes("superuser")) return;
-  if (held.some((r) => roles.includes(r))) return;
-  // A superuser always holds administrator-level access (read live storage).
-  if (roles.includes("admin") || roles.includes("superuser")) {
-    const admin = await adminClient();
-    const { data: superuser } = await admin.rpc("current_is_superuser", {
-      _user_id: userId,
-    });
-    if (superuser === true) return;
-    const { data } = await admin.auth.admin.getUserById(userId);
-    if (
-      data.user?.app_metadata?.["is_superuser"] === true ||
-      data.user?.app_metadata?.["superuser"] === true
-    )
-      return;
+  const adminAllowed = roles.includes("admin") || roles.includes("superuser");
+
+  // Fast path: read the caller's own roles through their session.
+  try {
+    const held = await callerRoles(supabase, userId);
+    if (held.includes("superuser")) return;
+    if (held.some((r) => roles.includes(r))) return;
+  } catch (err) {
+    if (!adminAllowed) throw err;
   }
+
+  if (!adminAllowed) throw new Error(message);
+
+  // A superuser always holds administrator-level access. Read live storage with
+  // the service role so a missing RLS policy or function grant cannot hide it.
+  const admin = await adminClient();
+
+  const { data: rows } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
+  const stored = (rows ?? []).map((r) => r.role as AppRole);
+  if (stored.includes("superuser") || stored.some((r) => roles.includes(r))) return;
+
+  const { data: authUser } = await admin.auth.admin.getUserById(userId);
+  const meta = authUser.user?.app_metadata ?? {};
+  if (meta["is_superuser"] === true || meta["superuser"] === true) return;
+
+  // Ask the database helper too, through the session first (the signed-in role
+  // has execute) and then the service role. Ignore errors on older databases.
+  for (const client of [supabase, admin]) {
+    try {
+      const { data, error } = await client.rpc("current_is_superuser", {
+        _user_id: userId,
+      });
+      if (!error && data === true) return;
+    } catch {
+      // Function is not installed yet; keep checking the other storage places.
+    }
+  }
+
   throw new Error(message);
 }
 

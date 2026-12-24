@@ -117,7 +117,7 @@ end;
 $$;
 
 revoke all on function public.current_is_superuser(uuid) from public;
-grant execute on function public.current_is_superuser(uuid) to authenticated;
+grant execute on function public.current_is_superuser(uuid) to authenticated, service_role;
 
 create or replace function public.current_user_is_superuser()
 returns boolean
@@ -130,7 +130,7 @@ as $$
 $$;
 
 revoke all on function public.current_user_is_superuser() from public;
-grant execute on function public.current_user_is_superuser() to authenticated;
+grant execute on function public.current_user_is_superuser() to authenticated, service_role;
 
 create or replace function public.superuser_user_ids()
 returns setof uuid
@@ -262,11 +262,11 @@ do $grants$
 begin
   if to_regprocedure('public.set_superuser_status(uuid, boolean)') is not null then
     execute 'revoke all on function public.set_superuser_status(uuid, boolean) from public';
-    execute 'grant execute on function public.set_superuser_status(uuid, boolean) to authenticated';
+    execute 'grant execute on function public.set_superuser_status(uuid, boolean) to authenticated, service_role';
   end if;
   if to_regprocedure('public.reset_all_data_to_zero()') is not null then
     execute 'revoke all on function public.reset_all_data_to_zero() from public';
-    execute 'grant execute on function public.reset_all_data_to_zero() to authenticated';
+    execute 'grant execute on function public.reset_all_data_to_zero() to authenticated, service_role';
   end if;
 end;
 $grants$;

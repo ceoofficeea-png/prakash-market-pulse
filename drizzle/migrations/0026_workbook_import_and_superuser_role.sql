@@ -247,8 +247,8 @@ end;
 $$;
 
 revoke all on function public.reset_all_data_to_zero() from public;
-grant execute on function public.reset_all_data_to_zero() to authenticated;
+grant execute on function public.reset_all_data_to_zero() to authenticated, service_role;
 revoke all on function public.set_superuser_status(uuid, boolean) from public;
-grant execute on function public.set_superuser_status(uuid, boolean) to authenticated;
+grant execute on function public.set_superuser_status(uuid, boolean) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
