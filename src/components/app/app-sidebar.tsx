@@ -13,6 +13,7 @@ import {
   Share2,
   Swords,
   User,
+  Wallet,
   Users,
   UserSquare2,
   type LucideIcon,
@@ -69,6 +70,12 @@ export const NAV: { label: string; items: NavItem[] }[] = [
       { title: "CRM & Leads", url: "/crm", icon: UserSquare2, module: "crm" },
       { title: "Markets", url: "/markets", icon: LayoutGrid, module: "markets" },
       { title: "Competitors", url: "/competitors", icon: Swords, module: "competitors" },
+    ],
+  },
+  {
+    label: "Finance",
+    items: [
+      { title: "Expenses", url: "/expenses", icon: Wallet, module: "expenses" },
     ],
   },
   {

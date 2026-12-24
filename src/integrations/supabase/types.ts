@@ -107,6 +107,48 @@ export type Database = {
         };
         Relationships: [];
       };
+      expenses: {
+        Row: {
+          basis: string | null;
+          category: string;
+          currency: string;
+          data_source: string;
+          expense: string;
+          fx_to_aed: number;
+          id: number;
+          imported_at: string;
+          occurrences: number;
+          total_aed: number | null;
+          unit_amount: number;
+        };
+        Insert: {
+          basis?: string | null;
+          category?: string;
+          currency?: string;
+          data_source?: string;
+          expense: string;
+          fx_to_aed?: number;
+          id?: number;
+          imported_at?: string;
+          occurrences?: number;
+          total_aed?: number | null;
+          unit_amount?: number;
+        };
+        Update: {
+          basis?: string | null;
+          category?: string;
+          currency?: string;
+          data_source?: string;
+          expense?: string;
+          fx_to_aed?: number;
+          id?: number;
+          imported_at?: string;
+          occurrences?: number;
+          total_aed?: number | null;
+          unit_amount?: number;
+        };
+        Relationships: [];
+      };
       workbook_imports: {
         Row: {
           file_name: string;
@@ -1358,6 +1400,51 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      seo_workbook_metrics: {
+        Row: {
+          clicks: number;
+          country_code: string | null;
+          ctr: number;
+          data_source: string;
+          dataset: string;
+          dimension: string;
+          id: number;
+          imported_at: string;
+          impressions: number;
+          label: string;
+          position: number;
+          value: string | null;
+        };
+        Insert: {
+          clicks?: number;
+          country_code?: string | null;
+          ctr?: number;
+          data_source?: string;
+          dataset: string;
+          dimension: string;
+          id?: number;
+          imported_at?: string;
+          impressions?: number;
+          label: string;
+          position?: number;
+          value?: string | null;
+        };
+        Update: {
+          clicks?: number;
+          country_code?: string | null;
+          ctr?: number;
+          data_source?: string;
+          dataset?: string;
+          dimension?: string;
+          id?: number;
+          imported_at?: string;
+          impressions?: number;
+          label?: string;
+          position?: number;
+          value?: string | null;
+        };
+        Relationships: [];
       };
       seo_site_audits: {
         Row: {

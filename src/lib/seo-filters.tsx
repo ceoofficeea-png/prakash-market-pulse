@@ -88,6 +88,7 @@ export const SEO_SECTIONS = [
   { to: "/web/opportunities", label: "Opportunities" },
   { to: "/web/backlinks", label: "Backlinks" },
   { to: "/web/audit", label: "Technical audit" },
+  { to: "/web/workbook", label: "Search Console sheets" },
   { to: "/web/reports", label: "Reports" },
 ] as const;
 

@@ -102,6 +102,7 @@ export const MODULES = [
   { id: "crm", label: "CRM & Leads", to: "/crm" },
   { id: "markets", label: "Markets", to: "/markets" },
   { id: "competitors", label: "Competitors", to: "/competitors" },
+  { id: "expenses", label: "Expenses", to: "/expenses" },
   { id: "team", label: "Team Performance", to: "/team" },
   { id: "admin", label: "Administration", to: "/admin" },
 ] as const;

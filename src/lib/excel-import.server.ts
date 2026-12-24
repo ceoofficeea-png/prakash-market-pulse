@@ -12,13 +12,21 @@ import {
   mapCampaignRows,
   mapChannelRows,
   mapCompetitorRows,
+  mapExpenseRows,
   mapLeadRows,
+  mapSeoAppearanceRows,
+  mapSeoCountryRows,
   mapSeoDailyRows,
+  mapSeoDeviceRows,
+  mapSeoFilterRows,
+  mapSeoPageRows,
   mapSeoQueryRows,
   mapSocialRows,
   mapWebPageRows,
   mapWebRows,
+  isExpenseSheet,
   normalizeWorkbookRow,
+  seoSheetKind,
   workbookMeta,
   type ImportCounts,
   type ImportResult,
@@ -64,6 +72,8 @@ export async function importMarketingWorkbook(
   const businessProfileRows: ReturnType<typeof mapBusinessProfileRows>["rows"] = [];
   const seoQueries = [];
   const seoDaily = [];
+  const seoMetrics: ReturnType<typeof mapSeoPageRows>["rows"] = [];
+  const expenseRows: ReturnType<typeof mapExpenseRows>["rows"] = [];
   const workbookRows: {
     sheet_name: string;
     provider: string;
@@ -79,6 +89,8 @@ export async function importMarketingWorkbook(
     web_pages: 0,
     leads: 0,
     seo_keywords: 0,
+    seo_metrics: 0,
+    expenses: 0,
     competitors: 0,
     business_profiles: 0,
     workbook_rows: 0,
@@ -146,12 +158,40 @@ export async function importMarketingWorkbook(
         skipped.campaigns += campaigns.skipped;
       }
     } else if (category === "keywords") {
-      if (/^seo\s*queries/i.test(sheet.name)) {
+      const kind = seoSheetKind(sheet.name);
+      if (kind === "queries") {
         const mapped = mapSeoQueryRows(sheet.rows);
         seoQueries.push(...mapped.rows);
-      } else if (/^seo\s*chart/i.test(sheet.name)) {
+        skipped.seo_keywords += mapped.skipped;
+      } else if (kind === "chart") {
         const mapped = mapSeoDailyRows(sheet.rows);
         seoDaily.push(...mapped.rows);
+      } else if (kind === "pages") {
+        const mapped = mapSeoPageRows(sheet.rows);
+        seoMetrics.push(...mapped.rows);
+        skipped.seo_metrics += mapped.skipped;
+      } else if (kind === "countries") {
+        const mapped = mapSeoCountryRows(sheet.rows);
+        seoMetrics.push(...mapped.rows);
+        skipped.seo_metrics += mapped.skipped;
+      } else if (kind === "devices") {
+        const mapped = mapSeoDeviceRows(sheet.rows);
+        seoMetrics.push(...mapped.rows);
+        skipped.seo_metrics += mapped.skipped;
+      } else if (kind === "appearance") {
+        const mapped = mapSeoAppearanceRows(sheet.rows);
+        seoMetrics.push(...mapped.rows);
+        skipped.seo_metrics += mapped.skipped;
+      } else if (kind === "filters") {
+        const mapped = mapSeoFilterRows(sheet.rows);
+        seoMetrics.push(...mapped.rows);
+        skipped.seo_metrics += mapped.skipped;
+      }
+    } else if (category === "summary") {
+      if (isExpenseSheet(sheet.name)) {
+        const mapped = mapExpenseRows(sheet.rows);
+        expenseRows.push(...mapped.rows);
+        skipped.expenses += mapped.skipped;
       }
     } else if (category === "competitors") {
       const mapped = mapCompetitorRows(sheet.rows);
@@ -219,6 +259,8 @@ export async function importMarketingWorkbook(
     web_pages: 0,
     leads: 0,
     seo_keywords: 0,
+    seo_metrics: 0,
+    expenses: 0,
     competitors: 0,
     business_profiles: 0,
     workbook_rows: workbookRows.length,
@@ -521,6 +563,44 @@ export async function importMarketingWorkbook(
       );
       if (error) throw new Error(`seo_search_daily: ${error.message}`);
     }
+  }
+  if (seoMetrics.length > 0) {
+    // SEO Pages, Countries, Devices, Search appearance and Filters.
+    await admin.from("seo_workbook_metrics").delete().eq("data_source", "excel");
+    const unique = new Map<string, (typeof seoMetrics)[number]>();
+    for (const row of seoMetrics) {
+      const key = [row.dataset, row.dimension, row.label, row.value ?? ""].join("|");
+      unique.set(key, row);
+    }
+    const metricRows = Array.from(unique.values()).map((row) => ({
+      ...row,
+      data_source: "excel",
+      imported_at: new Date().toISOString(),
+    }));
+    for (const part of chunk(metricRows)) {
+      const { error } = await admin.from("seo_workbook_metrics").insert(part);
+      if (error) throw new Error(`seo_workbook_metrics: ${error.message}`);
+    }
+    counts.seo_metrics = metricRows.length;
+  }
+
+  if (expenseRows.length > 0) {
+    // Expenses -> expenses (one row per expense line).
+    await admin.from("expenses").delete().eq("data_source", "excel");
+    const unique = new Map<string, (typeof expenseRows)[number]>();
+    for (const row of expenseRows) {
+      unique.set([row.expense, row.category, row.currency].join("|"), row);
+    }
+    const rowsToWrite = Array.from(unique.values()).map((row) => ({
+      ...row,
+      data_source: "excel",
+      imported_at: new Date().toISOString(),
+    }));
+    for (const part of chunk(rowsToWrite)) {
+      const { error } = await admin.from("expenses").insert(part);
+      if (error) throw new Error(`expenses: ${error.message}`);
+    }
+    counts.expenses = rowsToWrite.length;
   }
 
   return { counts, skipped, warnings };

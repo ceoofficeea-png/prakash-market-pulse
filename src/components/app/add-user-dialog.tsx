@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { UserPlus } from "lucide-react";
+import { TriangleAlert, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -26,8 +26,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { createTeamUser } from "@/lib/admin-users.functions";
-import { isValidUsername } from "@/lib/login-identifier";
+import { formatFormError, validateNewUser, type NewUserFieldErrors } from "@/lib/form-errors";
 import { GRANTABLE_MODULE_IDS, ROLES, type AppRole, type ModuleId } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 
 const EMPTY_FORM = {
   fullName: "",
@@ -37,6 +38,15 @@ const EMPTY_FORM = {
   role: "manager" as AppRole,
 };
 
+function FieldError({ id, message }: { id: string; message?: string | undefined }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className="text-xs font-medium text-destructive">
+      {message}
+    </p>
+  );
+}
+
 export function AddUserDialog() {
   const qc = useQueryClient();
   const create = useServerFn(createTeamUser);
@@ -44,21 +54,43 @@ export function AddUserDialog() {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [modules, setModules] = useState<ModuleId[]>(GRANTABLE_MODULE_IDS);
+  const [fieldErrors, setFieldErrors] = useState<NewUserFieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const ready =
-    form.fullName.trim().length >= 2 &&
-    isValidUsername(form.username) &&
-    form.password.length >= 8 &&
-    modules.length > 0;
+  const clearFieldError = (key: keyof NewUserFieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setFormError(null);
+  };
 
   const reset = () => {
     setForm(EMPTY_FORM);
     setModules(GRANTABLE_MODULE_IDS);
+    setFieldErrors({});
+    setFormError(null);
   };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!ready) return;
+    const errors = validateNewUser({
+      fullName: form.fullName,
+      username: form.username,
+      contactEmail: form.contactEmail,
+      password: form.password,
+      modules,
+    });
+    setFieldErrors(errors);
+    const firstError = Object.values(errors).find(Boolean);
+    if (firstError) {
+      setFormError(firstError);
+      toast.error("The new user was not created. Fix the highlighted fields.");
+      return;
+    }
+    setFormError(null);
     setBusy(true);
     try {
       await create({ data: { ...form, modules } });
@@ -67,7 +99,9 @@ export function AddUserDialog() {
       reset();
       setOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create user");
+      const message = formatFormError(err);
+      setFormError(message);
+      toast.error("The new user was not created. Check the error message.");
     } finally {
       setBusy(false);
     }
@@ -93,7 +127,7 @@ export function AddUserDialog() {
             They sign in with this username and password — no email or confirmation link needed.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} noValidate className="space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="nu-name">Full name</Label>
             <Input
@@ -102,9 +136,16 @@ export function AddUserDialog() {
               minLength={2}
               maxLength={100}
               autoComplete="name"
+              aria-invalid={Boolean(fieldErrors.fullName)}
+              aria-describedby={fieldErrors.fullName ? "nu-name-error" : undefined}
+              className={cn(fieldErrors.fullName && "border-destructive")}
               value={form.fullName}
-              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, fullName: e.target.value });
+                clearFieldError("fullName");
+              }}
             />
+            <FieldError id="nu-name-error" message={fieldErrors.fullName} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -116,10 +157,16 @@ export function AddUserDialog() {
                 maxLength={32}
                 autoComplete="off"
                 placeholder="e.g. ravi.k"
+                aria-invalid={Boolean(fieldErrors.username)}
+                aria-describedby={fieldErrors.username ? "nu-username-error" : "nu-username-hint"}
+                className={cn(fieldErrors.username && "border-destructive")}
                 value={form.username}
-                onChange={(e) => setForm({ ...form, username: e.target.value })}
-                aria-describedby="nu-username-hint"
+                onChange={(e) => {
+                  setForm({ ...form, username: e.target.value });
+                  clearFieldError("username");
+                }}
               />
+              <FieldError id="nu-username-error" message={fieldErrors.username} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="nu-email">Contact email (optional)</Label>
@@ -128,9 +175,16 @@ export function AddUserDialog() {
                 type="email"
                 autoComplete="off"
                 placeholder="Not required"
+                aria-invalid={Boolean(fieldErrors.contactEmail)}
+                aria-describedby={fieldErrors.contactEmail ? "nu-email-error" : undefined}
+                className={cn(fieldErrors.contactEmail && "border-destructive")}
                 value={form.contactEmail}
-                onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, contactEmail: e.target.value });
+                  clearFieldError("contactEmail");
+                }}
               />
+              <FieldError id="nu-email-error" message={fieldErrors.contactEmail} />
             </div>
           </div>
           <p id="nu-username-hint" className="text-xs text-muted-foreground">
@@ -145,10 +199,16 @@ export function AddUserDialog() {
               maxLength={72}
               required
               autoComplete="new-password"
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? "nu-pw-error" : "nu-pw-hint"}
+              className={cn(fieldErrors.password && "border-destructive")}
               value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              aria-describedby="nu-pw-hint"
+              onChange={(e) => {
+                setForm({ ...form, password: e.target.value });
+                clearFieldError("password");
+              }}
             />
+            <FieldError id="nu-pw-error" message={fieldErrors.password} />
             <p id="nu-pw-hint" className="text-xs text-muted-foreground">
               At least 8 characters. Share it with the user over a secure channel.
             </p>
@@ -173,14 +233,30 @@ export function AddUserDialog() {
           </div>
           <div className="space-y-1.5">
             <Label>Module access</Label>
-            <ModulePicker value={modules} onChange={setModules} />
+            <ModulePicker
+              value={modules}
+              onChange={(next) => {
+                setModules(next);
+                clearFieldError("modules");
+              }}
+            />
+            <FieldError id="nu-modules-error" message={fieldErrors.modules} />
             <p className="text-xs text-muted-foreground">
               Admin accounts always see every module. For other roles, only the ticked screens
               appear.
             </p>
           </div>
+          {formError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+            >
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span className="whitespace-pre-line">{formError}</span>
+            </div>
+          )}
           <DialogFooter>
-            <Button type="submit" disabled={busy || !ready}>
+            <Button type="submit" disabled={busy}>
               {busy ? "Creating…" : "Create account"}
             </Button>
           </DialogFooter>

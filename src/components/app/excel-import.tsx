@@ -40,6 +40,8 @@ const TABLE_ROWS: { key: keyof ImportCounts; label: string }[] = [
   { key: "web_pages", label: "GA4 landing pages mapped" },
   { key: "leads", label: "CRM leads mapped" },
   { key: "seo_keywords", label: "SEO keywords mapped" },
+  { key: "seo_metrics", label: "SEO pages, countries, devices & filters mapped" },
+  { key: "expenses", label: "Expense lines mapped" },
   { key: "competitors", label: "LinkedIn competitors mapped" },
   { key: "business_profiles", label: "Business profiles mapped" },
 ];

@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/select";
 import { useLookups, type TeamMember } from "@/lib/api";
 import { TASK_STATUSES } from "@/lib/format";
-import { isValidUsername } from "@/lib/login-identifier";
+import { validateNewUser, formatFormError, type NewUserFieldErrors } from "@/lib/form-errors";
 import { GRANTABLE_MODULE_IDS, ROLES, type AppRole, type ModuleId } from "@/lib/permissions";
 import { createMemberLogin, deleteMemberLogin } from "@/lib/team.functions";
 import {
@@ -66,16 +66,20 @@ export function AddTeammateDialog() {
   const [login, setLogin] = useState({ username: "", password: "", role: "analyst" as AppRole });
   const [modules, setModules] = useState<ModuleId[]>(GRANTABLE_MODULE_IDS);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<NewUserFieldErrors>({});
 
   const teams = Array.from(new Set(team.map((m) => m.team))).sort();
   const teamsListId = useId();
 
-  const ready =
-    form.name.trim().length >= 2 &&
-    form.title.trim().length >= 2 &&
-    form.team.trim().length >= 2 &&
-    (!withLogin ||
-      (isValidUsername(login.username) && login.password.length >= 8 && modules.length > 0));
+  const clearFieldError = (key: keyof NewUserFieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setError(null);
+  };
 
   const reset = () => {
     setForm(EMPTY_MEMBER);
@@ -84,11 +88,30 @@ export function AddTeammateDialog() {
     setLogin({ username: "", password: "", role: "analyst" });
     setModules(GRANTABLE_MODULE_IDS);
     setError(null);
+    setFieldErrors({});
   };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!ready) return;
+    const rosterError =
+      form.name.trim().length < 2 || form.title.trim().length < 2 || form.team.trim().length < 2
+        ? "Name, job title and team are required (at least 2 characters each)."
+        : null;
+    const loginErrors = withLogin
+      ? validateNewUser({
+          fullName: form.name,
+          username: login.username,
+          contactEmail: form.email,
+          password: login.password,
+          modules,
+        })
+      : {};
+    if (rosterError || Object.values(loginErrors).some(Boolean)) {
+      setFieldErrors(loginErrors);
+      setError(rosterError ?? Object.values(loginErrors).find(Boolean) ?? "Check the form.");
+      toast.error("The teammate was not added. Fix the highlighted fields.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -128,9 +151,9 @@ export function AddTeammateDialog() {
       reset();
       setOpen(false);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not add the team member";
+      const message = formatFormError(err);
       setError(message);
-      toast.error(message);
+      toast.error("The teammate was not added. Check the error message.");
     } finally {
       setBusy(false);
     }
@@ -157,7 +180,7 @@ export function AddTeammateDialog() {
             access.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} noValidate className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="tm-name">Full name</Label>
@@ -275,9 +298,18 @@ export function AddTeammateDialog() {
                     required
                     autoComplete="off"
                     placeholder="e.g. ravi.k"
+                    aria-invalid={Boolean(fieldErrors.username)}
                     value={login.username}
-                    onChange={(e) => setLogin({ ...login, username: e.target.value })}
+                    onChange={(e) => {
+                      setLogin({ ...login, username: e.target.value });
+                      clearFieldError("username");
+                    }}
                   />
+                  {fieldErrors.username && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {fieldErrors.username}
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     They sign in with this username. It must be unique and is not an email address.
                   </p>
@@ -289,10 +321,20 @@ export function AddTeammateDialog() {
                       id="tm-pw"
                       autoComplete="new-password"
                       minLength={8}
+                      maxLength={72}
                       required
+                      aria-invalid={Boolean(fieldErrors.password)}
                       value={login.password}
-                      onChange={(e) => setLogin({ ...login, password: e.target.value })}
+                      onChange={(e) => {
+                        setLogin({ ...login, password: e.target.value });
+                        clearFieldError("password");
+                      }}
                     />
+                    {fieldErrors.password && (
+                      <p role="alert" className="text-xs font-medium text-destructive">
+                        {fieldErrors.password}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <Label>Role</Label>
@@ -315,25 +357,33 @@ export function AddTeammateDialog() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Module access</Label>
-                  <ModulePicker value={modules} onChange={setModules} />
+                  <ModulePicker
+                    value={modules}
+                    onChange={(next) => {
+                      setModules(next);
+                      clearFieldError("modules");
+                    }}
+                  />
+                  {fieldErrors.modules && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {fieldErrors.modules}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
           </div>
 
           {error && (
-            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p
+              role="alert"
+              className="whitespace-pre-line rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+            >
               {error}
             </p>
           )}
-          {!ready && (
-            <p className="text-xs text-muted-foreground">
-              Name, job title and team are required. With a sign-in ticked, also add a unique
-              username, a password of 8+ characters and at least one module.
-            </p>
-          )}
           <DialogFooter>
-            <Button type="submit" disabled={busy || !ready}>
+            <Button type="submit" disabled={busy}>
               {busy ? "Adding…" : "Add teammate"}
             </Button>
           </DialogFooter>

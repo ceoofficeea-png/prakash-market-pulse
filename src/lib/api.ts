@@ -217,7 +217,39 @@ export type SeoHistoryRow =
 export type SeoSearchRow = Database["public"]["Functions"]["seo_search_summary"]["Returns"][number];
 export type SeoBacklinkRow =
   Database["public"]["Functions"]["seo_backlink_summary"]["Returns"][number];
-export type SeoAuditRow = Database["public"]["Functions"]["seo_audit_latest"]["Returns"][number];
+export type SeoAuditRow =
+  Database["public"]["Functions"]["seo_audit_latest"]["Returns"][number];
+export type SeoWorkbookMetricRow = Row<"seo_workbook_metrics">;
+export type ExpenseRow = Row<"expenses">;
+
+/** SEO Pages, Countries, Devices, Search appearance and Filters sheets. */
+export const useSeoWorkbookMetrics = () =>
+  useQuery({
+    queryKey: ["seo_workbook_metrics"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("seo_workbook_metrics")
+          .select("*")
+          .order("dataset")
+          .order("clicks", { ascending: false }),
+      ),
+  });
+
+/** Expense lines from the Expenses sheet of the workbook. */
+export const useExpenses = () =>
+  useQuery({
+    queryKey: ["expenses"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("expenses")
+          .select("*")
+          .order("total_aed", { ascending: false, nullsFirst: false }),
+      ),
+  });
 
 /** Saved country, state and city rows. A rank always points at one of these. */
 export const useSeoLocations = () =>

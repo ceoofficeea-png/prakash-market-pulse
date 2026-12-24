@@ -9,9 +9,16 @@ import {
   mapCampaignRows,
   mapChannelRows,
   mapCompetitorRows,
+  mapExpenseRows,
   mapLeadRows,
+  mapSeoAppearanceRows,
+  mapSeoCountryRows,
   mapSeoDailyRows,
+  mapSeoDeviceRows,
+  mapSeoFilterRows,
+  mapSeoPageRows,
   mapSeoQueryRows,
+  seoSheetKind,
   mapSocialRows,
   mapWebRows,
   normalizeWorkbookRow,
@@ -380,6 +387,119 @@ describe("Workbook master sheet mapping", () => {
       impressions: 1954,
       position: 9.6,
     });
+  });
+
+  it("maps all seven SEO Search Console sheets", () => {
+    expect(seoSheetKind("SEO Chart")).toBe("chart");
+    expect(seoSheetKind("SEO Queries")).toBe("queries");
+    expect(seoSheetKind("SEO Pages")).toBe("pages");
+    expect(seoSheetKind("SEO Countries")).toBe("countries");
+    expect(seoSheetKind("SEO Devices")).toBe("devices");
+    expect(seoSheetKind("SEO Search appearance")).toBe("appearance");
+    expect(seoSheetKind("SEO Filters")).toBe("filters");
+
+    const pages = mapSeoPageRows([
+      { "Top pages": "https://www.prakashpump.com/", Clicks: 7133, Impressions: 188139, CTR: 0.0379, Position: 8.3 },
+    ]);
+    expect(pages.rows[0]).toMatchObject({
+      dataset: "seo_pages",
+      dimension: "page",
+      label: "https://www.prakashpump.com/",
+      clicks: 7133,
+      impressions: 188139,
+      ctr: 0.0379,
+      position: 8.3,
+    });
+
+    const countries = mapSeoCountryRows([
+      { Country: "United Arab Emirates", Clicks: 7937, Impressions: 169591, CTR: 0.0468, Position: 7.58 },
+    ]);
+    expect(countries.rows[0]).toMatchObject({
+      dataset: "seo_countries",
+      label: "United Arab Emirates",
+      country_code: "AE",
+      clicks: 7937,
+    });
+
+    const devices = mapSeoDeviceRows([
+      { Device: "Mobile", Clicks: 12416, Impressions: 747621, Position: 6.49 },
+    ]);
+    expect(devices.rows[0]).toMatchObject({
+      dataset: "seo_devices",
+      label: "mobile",
+      clicks: 12416,
+    });
+
+    const appearance = mapSeoAppearanceRows([
+      { "Search Appearance": "Product snippets", Clicks: 0, Impressions: 4, Position: 4.5 },
+    ]);
+    expect(appearance.rows[0]).toMatchObject({
+      dataset: "seo_search_appearance",
+      label: "Product snippets",
+      impressions: 4,
+    });
+
+    const filters = mapSeoFilterRows([
+      { Filter: "Search type", Value: "Web (text-based)" },
+      { Filter: "Date", Value: "Jan 1, 2026-Nov 30, 2026" },
+    ]);
+    expect(filters.rows).toHaveLength(2);
+    expect(filters.rows[0]).toMatchObject({
+      dataset: "seo_filters",
+      dimension: "filter",
+      label: "Search type",
+      value: "Web (text-based)",
+    });
+  });
+
+  it("maps expense rows and skips the total row", () => {
+    const { rows, skipped } = mapExpenseRows([
+      {
+        Expense: "Google Ads",
+        Category: "Paid advertising",
+        Currency: "AED",
+        "Unit amount": 146762.78,
+        Occurrences: 1,
+        Basis: "Actual export",
+        "FX to AED": 1,
+        "Total AED": 146762.78,
+      },
+      {
+        Expense: "ChatGPT",
+        Category: "Software",
+        Currency: "USD",
+        "Unit amount": 20,
+        Occurrences: 11,
+        Basis: "Assumed monthly",
+        "FX to AED": 3.6725,
+        "Total AED": 807.95,
+      },
+      {
+        Expense: "WhatsApp Marketing",
+        Category: "Excluded",
+        Currency: "AED",
+        "Unit amount": null,
+        Basis: "Not included by request",
+        "FX to AED": 1,
+        "Total AED": null,
+      },
+      { Expense: "TOTAL RECORDED AED", "Total AED": 309023.49 },
+    ]);
+    expect(skipped).toBe(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({
+      expense: "Google Ads",
+      category: "Paid advertising",
+      currency: "AED",
+      total_aed: 146762.78,
+    });
+    expect(rows[1]).toMatchObject({
+      expense: "ChatGPT",
+      occurrences: 11,
+      fx_to_aed: 3.6725,
+      total_aed: 807.95,
+    });
+    expect(rows[2]).toMatchObject({ category: "Excluded", total_aed: null });
   });
 
   it("normalises API-style workbook rows and skips title rows", () => {

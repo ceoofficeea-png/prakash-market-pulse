@@ -17,17 +17,38 @@ const moduleEnum = z.enum(ALL_MODULE_IDS as [string, ...string[]]);
 const statusEnum = z.enum(TASK_STATUSES);
 
 const memberLoginInput = z.object({
-  fullName: z.string().trim().min(2).max(120),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Full name: enter at least 2 characters.")
+    .max(120, "Full name: use 120 characters or fewer."),
   username: z
     .string()
     .trim()
-    .min(3)
-    .max(32)
-    .regex(USERNAME_PATTERN, "Use letters, numbers, dot, dash or underscore."),
-  password: z.string().min(8).max(72),
+    .min(3, "Username must have 3–32 characters.")
+    .max(32, "Username must have 3–32 characters.")
+    .regex(
+      USERNAME_PATTERN,
+      "Username must be 3–32 letters, numbers, dot, dash or underscore, and start with a letter or number. Do not use an email address.",
+    ),
+  password: z
+    .string()
+    .min(8, "Password is not valid: it must have at least 8 characters.")
+    .max(72, "Password is not valid: it must have 72 characters or fewer."),
   role: roleEnum,
-  modules: z.array(moduleEnum).min(1).max(ALL_MODULE_IDS.length),
-  contactEmail: z.string().trim().max(255).optional(),
+  modules: z
+    .array(moduleEnum)
+    .min(1, "Module access: choose at least one module.")
+    .max(ALL_MODULE_IDS.length),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(255, "Contact email: use 255 characters or fewer.")
+    .optional()
+    .refine(
+      (v) => !v || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),
+      "Contact email: enter a valid email address, for example name@company.com.",
+    ),
 });
 
 const loginRemovalInput = z.object({ userId: z.string().uuid() });

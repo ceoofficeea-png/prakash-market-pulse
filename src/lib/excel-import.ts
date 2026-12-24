@@ -38,7 +38,7 @@ export const SHEET_CATEGORIES: {
   {
     id: "keywords",
     label: "Search Keywords & SEO (GSC)",
-    target: "seo_keywords + seo_search_daily + workbook rows",
+    target: "seo_keywords + seo_search_daily + seo_workbook_metrics + workbook rows",
     imported: true,
   },
   {
@@ -242,6 +242,16 @@ function splitList(value: unknown): string[] {
 
 const COUNTRY_NAMES: Record<string, string> = {
   india: "IN",
+  oman: "OM",
+  kuwait: "KW",
+  qatar: "QA",
+  bahrain: "BH",
+  pakistan: "PK",
+  canada: "CA",
+  ethiopia: "ET",
+  algeria: "DZ",
+  yemen: "YE",
+  china: "CN",
   "united states": "US",
   usa: "US",
   "united states of america": "US",
@@ -449,6 +459,8 @@ export type ImportCounts = {
   web_pages: number;
   leads: number;
   seo_keywords: number;
+  seo_metrics: number;
+  expenses: number;
   competitors: number;
   business_profiles: number;
   workbook_rows: number;
@@ -772,6 +784,28 @@ export function mapLeadRows(rows: RawRow[]): Mapped<LeadRecord> {
 
 /* ---------- SEO mappers ---------- */
 
+export type SeoSheetKind =
+  | "chart"
+  | "queries"
+  | "pages"
+  | "countries"
+  | "devices"
+  | "appearance"
+  | "filters";
+
+/** Recognises the seven Search Console sheets of the master workbook. */
+export function seoSheetKind(name: string): SeoSheetKind | null {
+  const s = name.trim().toLowerCase().replace(/\s+/g, " ");
+  if (/^seo charts?$/.test(s)) return "chart";
+  if (/^seo quer(y|ies)$/.test(s)) return "queries";
+  if (/^seo pages?$/.test(s)) return "pages";
+  if (/^seo countries$/.test(s)) return "countries";
+  if (/^seo devices$/.test(s)) return "devices";
+  if (/^seo search appearance$/.test(s)) return "appearance";
+  if (/^seo filters?$/.test(s)) return "filters";
+  return null;
+}
+
 export type SeoKeywordImport = {
   keyword: string;
   country_code: string;
@@ -823,6 +857,177 @@ export function mapSeoDailyRows(rows: RawRow[]): Mapped<SeoDailyImport> {
       clicks: Math.round(number(read(row, ["clicks"]))),
       impressions: Math.round(number(read(row, ["impressions", "impr"]))),
       position: number(read(row, ["position", "avgposition"])),
+    });
+  }
+  return { rows: out, skipped };
+}
+
+export type SeoMetricImport = {
+  dataset: string;
+  dimension: string;
+  label: string;
+  country_code: string | null;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+  value: string | null;
+};
+
+function seoMetricRow(
+  dataset: string,
+  dimension: string,
+  label: string,
+  row: RawRow,
+  country: string | null = null,
+  value: string | null = null,
+): SeoMetricImport {
+  return {
+    dataset,
+    dimension,
+    label,
+    country_code: country,
+    clicks: Math.round(number(read(row, ["clicks"]))),
+    impressions: Math.round(number(read(row, ["impressions", "impr"]))),
+    ctr: fraction(read(row, ["ctr", "clickthroughrate"])),
+    position: number(read(row, ["position", "avgposition"])),
+    value,
+  };
+}
+
+export function mapSeoPageRows(rows: RawRow[]): Mapped<SeoMetricImport> {
+  const out: SeoMetricImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const page = text(
+      read(row, ["toppages", "toplandingpages", "landingpage", "page", "pagepath", "url"]),
+    );
+    if (!page) {
+      skipped += 1;
+      continue;
+    }
+    out.push(seoMetricRow("seo_pages", "page", page, row, null, page));
+  }
+  return { rows: out, skipped };
+}
+
+export function mapSeoCountryRows(rows: RawRow[]): Mapped<SeoMetricImport> {
+  const out: SeoMetricImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const name = text(read(row, ["country", "countries", "market", "location"]));
+    if (!name) {
+      skipped += 1;
+      continue;
+    }
+    out.push(seoMetricRow("seo_countries", "country", name, row, countryCode(name) || null));
+  }
+  return { rows: out, skipped };
+}
+
+export function mapSeoDeviceRows(rows: RawRow[]): Mapped<SeoMetricImport> {
+  const out: SeoMetricImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const device = text(read(row, ["device", "devices"]));
+    if (!device) {
+      skipped += 1;
+      continue;
+    }
+    out.push(seoMetricRow("seo_devices", "device", device.toLowerCase(), row));
+  }
+  return { rows: out, skipped };
+}
+
+export function mapSeoAppearanceRows(rows: RawRow[]): Mapped<SeoMetricImport> {
+  const out: SeoMetricImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const appearance = text(
+      read(row, ["searchappearance", "appearance", "feature", "enhancement"]),
+    );
+    if (!appearance) {
+      skipped += 1;
+      continue;
+    }
+    out.push(seoMetricRow("seo_search_appearance", "search_appearance", appearance, row));
+  }
+  return { rows: out, skipped };
+}
+
+export function mapSeoFilterRows(rows: RawRow[]): Mapped<SeoMetricImport> {
+  const out: SeoMetricImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const filter = text(read(row, ["filter", "dimension", "name"]));
+    if (!filter) {
+      skipped += 1;
+      continue;
+    }
+    const value = text(read(row, ["value", "filtervalue", "setting"])) || null;
+    out.push({
+      dataset: "seo_filters",
+      dimension: "filter",
+      label: filter,
+      country_code: null,
+      clicks: 0,
+      impressions: 0,
+      ctr: 0,
+      position: 0,
+      value,
+    });
+  }
+  return { rows: out, skipped };
+}
+
+/* ---------- Expenses ---------- */
+
+export type ExpenseImport = {
+  expense: string;
+  category: string;
+  currency: string;
+  unit_amount: number;
+  occurrences: number;
+  basis: string | null;
+  fx_to_aed: number;
+  total_aed: number | null;
+};
+
+/** True for the master workbook Expenses sheet. */
+export function isExpenseSheet(name: string): boolean {
+  return /^expenses?$/i.test(name.trim());
+}
+
+/** One row per expense line; the sheet's TOTAL RECORDED row is skipped. */
+export function mapExpenseRows(rows: RawRow[]): Mapped<ExpenseImport> {
+  const out: ExpenseImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const expense = text(read(row, ["expense", "expenseitem", "item", "name"]));
+    if (!expense || /^total/i.test(expense)) {
+      skipped += 1;
+      continue;
+    }
+    const currency = (text(read(row, ["currency", "curr"])) || "AED").toUpperCase();
+    const unitAmount = number(read(row, ["unitamount", "unitcost", "amount"]));
+    const occurrences = Math.round(number(read(row, ["occurrences", "occurrence", "count", "qty"])));
+    const fxHit = findField(row, ["fxtoaed", "fxrate", "fx", "rate"]);
+    const fx = fxHit ? number(fxHit.value, 1) : currency === "AED" ? 1 : 0;
+    const totalHit = findField(row, ["totalaed", "total", "amountaed"]);
+    const totalAed = totalHit
+      ? number(totalHit.value)
+      : unitAmount && occurrences && fx
+        ? Math.round(unitAmount * occurrences * fx * 100) / 100
+        : null;
+    out.push({
+      expense,
+      category: text(read(row, ["category", "type", "group"])) || "Other",
+      currency,
+      unit_amount: unitAmount,
+      occurrences,
+      basis: text(read(row, ["basis", "note", "notes"])) || null,
+      fx_to_aed: fx,
+      total_aed: totalAed,
     });
   }
   return { rows: out, skipped };
@@ -976,7 +1181,7 @@ export function inspectSheets(sheets: RawSheet[]): Preflight {
       warnings.push(
         `Sheet "${sheet.name}" has an unrecognised format. It will be stored in the workbook dataset only.`,
       );
-    } else if (category === "keywords") {
+    } else if (category === "keywords" && !seoSheetKind(sheet.name)) {
       warnings.push(
         `Sheet "${sheet.name}" (Search Keywords) is stored in the workbook dataset and mapped to SEO tables where possible.`,
       );
