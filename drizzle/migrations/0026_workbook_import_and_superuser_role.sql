@@ -280,6 +280,7 @@ declare
     'web_daily_metrics',
     'web_pages',
     'expenses',
+    'expense_monthly',
     'seo_keyword_history',
     'seo_keywords',
     'seo_search_daily',

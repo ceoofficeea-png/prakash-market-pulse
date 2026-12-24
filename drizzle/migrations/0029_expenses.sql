@@ -62,6 +62,7 @@ as $$
 declare
   targets text[] := array[
     'expenses',
+    'expense_monthly',
     'workbook_import_rows',
     'workbook_imports',
     'campaign_status_history',

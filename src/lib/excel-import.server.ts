@@ -12,8 +12,13 @@ import {
   mapCampaignRows,
   mapChannelRows,
   mapCompetitorRows,
+  mapExpenseMonthlyRows,
   mapExpenseRows,
   mapLeadRows,
+  mapLinkedInMonthlyRows,
+  mapWhatsAppCampaignLeads,
+  inferCsvSheetName,
+  isMonthlyMasterSheet,
   mapSeoAppearanceRows,
   mapSeoCountryRows,
   mapSeoDailyRows,
@@ -65,6 +70,7 @@ export async function importMarketingWorkbook(
   const campaignRows = [];
   const channelRows = [];
   const socialRows = [];
+  const socialMonthlyRows: ReturnType<typeof mapLinkedInMonthlyRows>["rows"] = [];
   const webRows = [];
   const webPageRows: ReturnType<typeof mapWebPageRows>["rows"] = [];
   const leadRows = [];
@@ -74,6 +80,7 @@ export async function importMarketingWorkbook(
   const seoDaily = [];
   const seoMetrics: ReturnType<typeof mapSeoPageRows>["rows"] = [];
   const expenseRows: ReturnType<typeof mapExpenseRows>["rows"] = [];
+  const expenseMonthlyRows: ReturnType<typeof mapExpenseMonthlyRows>["rows"] = [];
   const workbookRows: {
     sheet_name: string;
     provider: string;
@@ -91,6 +98,8 @@ export async function importMarketingWorkbook(
     seo_keywords: 0,
     seo_metrics: 0,
     expenses: 0,
+    expense_monthly: 0,
+    insights: 0,
     competitors: 0,
     business_profiles: 0,
     workbook_rows: 0,
@@ -99,8 +108,17 @@ export async function importMarketingWorkbook(
   const sheetSummary: { sheet: string; category: string; rows: number; provider: string }[] = [];
 
   for (const sheet of sheets) {
-    const category = classifySheet(sheet.name);
-    const meta = workbookMeta(sheet.name);
+    let sheetName = sheet.name;
+    let category = classifySheet(sheetName);
+    // A single-sheet CSV often has a generic sheet name; infer it from headers.
+    if (category === "unknown") {
+      const inferred = inferCsvSheetName(sheet.rows);
+      if (inferred) {
+        sheetName = inferred;
+        category = classifySheet(sheetName);
+      }
+    }
+    const meta = workbookMeta(sheetName);
     let rawCount = 0;
     sheet.rows.forEach((row, index) => {
       const hasValue = Object.values(row).some(
@@ -124,21 +142,25 @@ export async function importMarketingWorkbook(
     });
 
     if (category === "campaigns") {
-      const campaigns = mapCampaignRows(sheet.rows, sheet.name);
-      const channels = mapChannelRows(sheet.rows, sheet.name);
+      const campaigns = mapCampaignRows(sheet.rows, sheetName);
+      const channels = mapChannelRows(sheet.rows, sheetName);
       campaignRows.push(...campaigns.rows);
       channelRows.push(...channels.rows);
       skipped.campaigns += campaigns.skipped;
       skipped.channel_daily_metrics += channels.skipped;
     } else if (category === "social") {
-      const mapped = mapSocialRows(sheet.rows, sheet.name);
+      const mapped = mapSocialRows(sheet.rows, sheetName);
       socialRows.push(...mapped.rows);
       skipped.social_posts += mapped.skipped;
+      if (/^linkedin monthly$/i.test(sheetName.trim())) {
+        const monthly = mapLinkedInMonthlyRows(sheet.rows);
+        socialMonthlyRows.push(...monthly.rows);
+      }
     } else if (category === "web") {
-      const mapped = mapWebRows(sheet.rows, sheet.name);
+      const mapped = mapWebRows(sheet.rows, sheetName);
       webRows.push(...mapped.rows);
       skipped.web_daily_metrics += mapped.skipped;
-      if (/landing/i.test(sheet.name)) {
+      if (/landing/i.test(sheetName)) {
         const pages = mapWebPageRows(sheet.rows);
         webPageRows.push(...pages.rows);
         skipped.web_pages += pages.skipped;
@@ -147,18 +169,20 @@ export async function importMarketingWorkbook(
       const mapped = mapLeadRows(sheet.rows);
       leadRows.push(...mapped.rows);
       skipped.leads += mapped.skipped;
-      if (/business\s*profile/i.test(sheet.name)) {
+      if (/business\s*profile/i.test(sheetName)) {
         const profiles = mapBusinessProfileRows(sheet.rows);
         businessProfileRows.push(...profiles.rows);
         skipped.business_profiles += profiles.skipped;
       }
-      if (/whatsapp\s*campaign/i.test(sheet.name)) {
-        const campaigns = mapCampaignRows(sheet.rows, sheet.name);
+      if (/whatsapp\s*campaign/i.test(sheetName)) {
+        const campaigns = mapCampaignRows(sheet.rows, sheetName);
         campaignRows.push(...campaigns.rows);
         skipped.campaigns += campaigns.skipped;
+        const waLeads = mapWhatsAppCampaignLeads(sheet.rows);
+        leadRows.push(...waLeads.rows);
       }
     } else if (category === "keywords") {
-      const kind = seoSheetKind(sheet.name);
+      const kind = seoSheetKind(sheetName);
       if (kind === "queries") {
         const mapped = mapSeoQueryRows(sheet.rows);
         seoQueries.push(...mapped.rows);
@@ -188,10 +212,15 @@ export async function importMarketingWorkbook(
         skipped.seo_metrics += mapped.skipped;
       }
     } else if (category === "summary") {
-      if (isExpenseSheet(sheet.name)) {
+      if (isExpenseSheet(sheetName)) {
         const mapped = mapExpenseRows(sheet.rows);
         expenseRows.push(...mapped.rows);
         skipped.expenses += mapped.skipped;
+      }
+      if (isMonthlyMasterSheet(sheetName)) {
+        const mapped = mapExpenseMonthlyRows(sheet.rows);
+        expenseMonthlyRows.push(...mapped.rows);
+        skipped.expense_monthly += mapped.skipped;
       }
     } else if (category === "competitors") {
       const mapped = mapCompetitorRows(sheet.rows);
@@ -261,6 +290,8 @@ export async function importMarketingWorkbook(
     seo_keywords: 0,
     seo_metrics: 0,
     expenses: 0,
+    expense_monthly: 0,
+    insights: 0,
     competitors: 0,
     business_profiles: 0,
     workbook_rows: workbookRows.length,
@@ -301,8 +332,10 @@ export async function importMarketingWorkbook(
       conversions: row.conversions,
       leads: row.leads,
       revenue: row.revenue,
+      data_source: "excel",
     });
   }
+  await admin.from("channel_daily_metrics").delete().eq("data_source", "excel");
   await insertChunks(admin, "channel_daily_metrics", validChannels);
   counts.channel_daily_metrics = validChannels.length;
   if (validChannels.length < channelRows.length) {
@@ -311,24 +344,30 @@ export async function importMarketingWorkbook(
     );
   }
 
+  const ensureSocialAccount = async (platform: string): Promise<number> => {
+    let accountId = accountIdByPlatform.get(platform);
+    if (accountId) return accountId;
+    const { data: created, error } = await admin
+      .from("social_accounts")
+      .insert({
+        platform,
+        name: `${platform} (Excel import)`,
+        handle: `@excel_${platform}`,
+        followers: 0,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(`social_accounts: ${error.message}`);
+    accountId = Number(created.id);
+    accountIdByPlatform.set(platform, accountId);
+    return accountId;
+  };
+  const selfFollowers =
+    competitorRows.find((r) => /prakash\s*pump/i.test(r.name))?.followers ?? 0;
+
   const validSocial = [];
   for (const row of socialRows) {
-    let accountId = accountIdByPlatform.get(row.platform);
-    if (!accountId) {
-      const { data: created, error } = await admin
-        .from("social_accounts")
-        .insert({
-          platform: row.platform,
-          name: `${row.platform} (Excel import)`,
-          handle: `@excel_${row.platform}`,
-          followers: 0,
-        })
-        .select("id")
-        .single();
-      if (error) throw new Error(`social_accounts: ${error.message}`);
-      accountId = Number(created.id);
-      accountIdByPlatform.set(row.platform, accountId);
-    }
+    const accountId = await ensureSocialAccount(row.platform);
     const country =
       row.country_code && countryCodes.has(row.country_code) ? row.country_code : null;
     validSocial.push({
@@ -345,32 +384,168 @@ export async function importMarketingWorkbook(
       likes: row.likes,
       comments: row.comments,
       shares: row.shares,
+      saves: row.saves,
+      story_views: row.story_views,
       clicks: row.clicks,
       video_views: row.video_views,
+      data_source: "excel",
     });
   }
+  await admin.from("social_posts").delete().eq("data_source", "excel");
   await insertChunks(admin, "social_posts", validSocial);
   counts.social_posts = validSocial.length;
 
+  // Roll posts up into social_account_daily so the Social screens show data.
+  type DailyAgg = {
+    account_id: number;
+    platform: string;
+    date: string;
+    followers: number;
+    new_followers: number;
+    impressions: number;
+    reach: number;
+    engagements: number;
+    likes: number;
+    comments: number;
+    shares: number;
+    saves: number;
+    story_views: number;
+    video_views: number;
+    clicks: number;
+  };
+  const dailyMap = new Map<string, DailyAgg>();
+  const addDaily = (
+    accountId: number,
+    platform: string,
+    date: string,
+    patch: Partial<Omit<DailyAgg, "account_id" | "platform" | "date" | "followers">>,
+  ) => {
+    const key = `${accountId}|${date}`;
+    const row = dailyMap.get(key) ?? {
+      account_id: accountId,
+      platform,
+      date,
+      followers: platform === "linkedin" ? selfFollowers : 0,
+      new_followers: 0,
+      impressions: 0,
+      reach: 0,
+      engagements: 0,
+      likes: 0,
+      comments: 0,
+      shares: 0,
+      saves: 0,
+      story_views: 0,
+      video_views: 0,
+      clicks: 0,
+    };
+    row.new_followers += patch.new_followers ?? 0;
+    row.impressions += patch.impressions ?? 0;
+    row.reach += patch.reach ?? 0;
+    row.engagements += patch.engagements ?? 0;
+    row.likes += patch.likes ?? 0;
+    row.comments += patch.comments ?? 0;
+    row.shares += patch.shares ?? 0;
+    row.saves += patch.saves ?? 0;
+    row.story_views += patch.story_views ?? 0;
+    row.video_views += patch.video_views ?? 0;
+    row.clicks += patch.clicks ?? 0;
+    dailyMap.set(key, row);
+  };
+  for (const row of validSocial) {
+    addDaily(row.account_id, row.platform, row.published_at.slice(0, 10), {
+      impressions: row.impressions,
+      reach: row.reach,
+      engagements: row.engagements,
+      likes: row.likes,
+      comments: row.comments,
+      shares: row.shares,
+      saves: row.saves,
+      story_views: row.story_views,
+      video_views: row.video_views,
+      clicks: row.clicks,
+    });
+  }
+  if (socialMonthlyRows.length > 0) {
+    const linkedinAccount = await ensureSocialAccount("linkedin");
+    if (selfFollowers > 0) {
+      await admin
+        .from("social_accounts")
+        .update({ followers: selfFollowers })
+        .eq("id", linkedinAccount);
+    }
+    for (const row of socialMonthlyRows) {
+      addDaily(linkedinAccount, row.platform, row.date, {
+        impressions: row.impressions,
+        clicks: row.clicks,
+        engagements: row.clicks,
+        new_followers: row.new_followers,
+      });
+    }
+  }
+  const dailyRows = Array.from(dailyMap.values()).map(({ platform: _platform, ...row }) => ({
+    ...row,
+    data_source: "excel",
+  }));
+  if (dailyRows.length > 0) {
+    await admin.from("social_account_daily").delete().eq("data_source", "excel");
+    for (const part of chunk(dailyRows)) {
+      const { error } = await admin
+        .from("social_account_daily")
+        .upsert(part, { onConflict: "account_id,date" });
+      if (error) throw new Error(`social_account_daily: ${error.message}`);
+    }
+  }
+
   const validWeb = webRows
     .filter((row) => countryCodes.has(row.country_code.toUpperCase()))
-    .map((row) => ({ ...row, country_code: row.country_code.toUpperCase() }));
+    .map((row) => ({
+      ...row,
+      country_code: row.country_code.toUpperCase(),
+      data_source: "excel",
+    }));
+  await admin.from("web_daily_metrics").delete().eq("data_source", "excel");
   await insertChunks(admin, "web_daily_metrics", validWeb);
   counts.web_daily_metrics = validWeb.length;
 
   if (webPageRows.length > 0) {
-    const written = await upsertWebPages(
-      webPageRows.map((row) => ({
-        path: row.path,
-        title: row.title,
-        pageType: "Landing",
-        pageviews: row.pageviews,
-        uniqueViews: row.unique_views,
-        avgTimeSec: row.avg_time_sec,
-        bounceRate: 0,
-        conversions: row.conversions,
-      })),
-    );
+    // GA4 has one row per landing page and date; aggregate by path first so
+    // each page is one row and the lookup request stays small.
+    const byPath = new Map<
+      string,
+      {
+        path: string;
+        title: string;
+        pageType: string;
+        pageviews: number;
+        uniqueViews: number;
+        avgTimeSec: number;
+        bounceRate: number;
+        conversions: number;
+      }
+    >();
+    for (const row of webPageRows) {
+      const path = row.path.replace(/\u0000/g, "").slice(0, 300).trim();
+      if (!path) continue;
+      const current = byPath.get(path);
+      if (current) {
+        current.pageviews += row.pageviews;
+        current.uniqueViews += row.unique_views;
+        current.conversions += row.conversions;
+        current.avgTimeSec = Math.round((current.avgTimeSec + row.avg_time_sec) / 2);
+      } else {
+        byPath.set(path, {
+          path,
+          title: (row.title || path).slice(0, 200),
+          pageType: "Landing",
+          pageviews: row.pageviews,
+          uniqueViews: row.unique_views,
+          avgTimeSec: row.avg_time_sec,
+          bounceRate: 0,
+          conversions: row.conversions,
+        });
+      }
+    }
+    const written = await upsertWebPages(Array.from(byPath.values()));
     counts.web_pages = written;
   }
   if (validWeb.length < webRows.length) {
@@ -382,7 +557,12 @@ export async function importMarketingWorkbook(
 
   const validLeads = leadRows
     .filter((row) => countryCodes.has(row.country_code.toUpperCase()))
-    .map((row) => ({ ...row, country_code: row.country_code.toUpperCase() }));
+    .map((row) => ({
+      ...row,
+      country_code: row.country_code.toUpperCase(),
+      data_source: "excel",
+    }));
+  await admin.from("leads").delete().eq("data_source", "excel");
   await insertChunks(admin, "leads", validLeads);
   counts.leads = validLeads.length;
   if (validLeads.length < leadRows.length) {
@@ -472,7 +652,8 @@ export async function importMarketingWorkbook(
         .from("social_account_daily")
         .delete()
         .eq("account_id", accountId)
-        .eq("date", date);
+        .eq("date", date)
+        .eq("data_source", "excel");
       await admin.from("social_account_daily").insert({
         account_id: accountId,
         date,
@@ -480,6 +661,7 @@ export async function importMarketingWorkbook(
         new_followers: 0,
         impressions,
         engagements,
+        data_source: "excel",
       });
       written += 1;
     }
@@ -602,6 +784,175 @@ export async function importMarketingWorkbook(
     }
     counts.expenses = rowsToWrite.length;
   }
+
+  if (expenseMonthlyRows.length > 0) {
+    // Monthly master -> expense_monthly for month and quarter views.
+    await admin.from("expense_monthly").delete().eq("data_source", "excel");
+    const unique = new Map<string, (typeof expenseMonthlyRows)[number]>();
+    for (const row of expenseMonthlyRows) unique.set(row.month, row);
+    const rowsToWrite = Array.from(unique.values()).map((row) => ({
+      ...row,
+      data_source: "excel",
+      imported_at: new Date().toISOString(),
+    }));
+    for (const part of chunk(rowsToWrite)) {
+      const { error } = await admin.from("expense_monthly").insert(part);
+      if (error) throw new Error(`expense_monthly: ${error.message}`);
+    }
+    counts.expense_monthly = rowsToWrite.length;
+  }
+
+  // Turn the imported figures into AI insight cards, so the AI screen is not
+  // empty after a workbook import. API-generated insights are left alone.
+  const insightRows: {
+    module: string;
+    insight_type: string;
+    severity: string;
+    title: string;
+    summary: string;
+    recommendation: string;
+    impact_estimate: string | null;
+    confidence: number;
+    status: string;
+    data_source: string;
+  }[] = [];
+  const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  if (validChannels.length > 0) {
+    const spend = validChannels.reduce((s, r) => s + Number(r.spend || 0), 0);
+    const codeById = new Map<number, string>();
+    for (const [code, id] of campaignIdByCode) codeById.set(id, code);
+    const byCampaign = new Map<string, number>();
+    for (const row of validChannels) {
+      const code = codeById.get(row.campaign_id);
+      const label = campaignRows.find((c) => c.code === code)?.name ?? "Campaign";
+      byCampaign.set(label, (byCampaign.get(label) ?? 0) + Number(row.spend || 0));
+    }
+    const top = [...byCampaign.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (spend > 0) {
+      insightRows.push({
+        module: "Paid Media",
+        insight_type: "Spend summary",
+        severity: "Medium",
+        title: `Paid media spend is AED ${fmt(spend)}`,
+        summary: top
+          ? `${top[0]} is the top spending campaign with AED ${fmt(top[1])} from the imported workbook.`
+          : `The imported workbook has AED ${fmt(spend)} in paid media spend.`,
+        recommendation:
+          "Review the top spending campaigns and shift budget to campaigns with the lowest cost per lead.",
+        impact_estimate: `AED ${fmt(spend)} tracked spend`,
+        confidence: 0.9,
+        status: "New",
+        data_source: "excel",
+      });
+    }
+  }
+  if (seoQueries.length > 0) {
+    const clicks = seoQueries.reduce((s, r) => s + r.clicks, 0);
+    const impressions = seoQueries.reduce((s, r) => s + r.impressions, 0);
+    const top = [...seoQueries].sort((a, b) => b.clicks - a.clicks)[0];
+    insightRows.push({
+      module: "SEO",
+      insight_type: "Search opportunity",
+      severity: "Info",
+      title: `Top query: ${top?.keyword ?? "Search Console"}`,
+      summary: `The first ${seoQueries.length} queries bring ${fmt(clicks)} clicks from ${fmt(impressions)} impressions.`,
+      recommendation: `Protect the ranking for "${top?.keyword ?? "your top query"}" and add related product pages for queries with high impressions and low clicks.`,
+      impact_estimate: `${fmt(impressions)} impressions`,
+      confidence: 0.85,
+      status: "New",
+      data_source: "excel",
+    });
+  }
+  if (validSocial.length > 0) {
+    const impressions = validSocial.reduce((s, r) => s + r.impressions, 0);
+    const engagements = validSocial.reduce((s, r) => s + r.engagements, 0);
+    const byPlatform = new Map<string, number>();
+    for (const row of validSocial)
+      byPlatform.set(row.platform, (byPlatform.get(row.platform) ?? 0) + row.impressions);
+    const top = [...byPlatform.entries()].sort((a, b) => b[1] - a[1])[0];
+    insightRows.push({
+      module: "Social",
+      insight_type: "Engagement summary",
+      severity: "Info",
+      title: `${top?.[0] ?? "Social"} leads social reach`,
+      summary: `${validSocial.length} posts produced ${fmt(impressions)} impressions and ${fmt(engagements)} engagements.`,
+      recommendation:
+        "Repeat the formats with the highest engagement rate and post them in the best performing market.",
+      impact_estimate: `${fmt(engagements)} engagements`,
+      confidence: 0.82,
+      status: "New",
+      data_source: "excel",
+    });
+  }
+  if (validWeb.length > 0) {
+    const sessions = validWeb.reduce((s, r) => s + (r.sessions ?? 0), 0);
+    const bySource = new Map<string, number>();
+    for (const row of validWeb)
+      bySource.set(row.source, (bySource.get(row.source) ?? 0) + (row.sessions ?? 0));
+    const top = [...bySource.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (sessions > 0) {
+      insightRows.push({
+        module: "Web",
+        insight_type: "Traffic summary",
+        severity: "Info",
+        title: `Top traffic source: ${top?.[0] ?? "Website"}`,
+        summary: `The website recorded ${fmt(sessions)} sessions in the imported workbook. ${top?.[0] ?? "The top source"} leads with ${fmt(top?.[1] ?? 0)} sessions.`,
+        recommendation:
+          "Increase work on the leading traffic source and improve landing pages that convert visitors into leads.",
+        impact_estimate: `${fmt(sessions)} sessions`,
+        confidence: 0.88,
+        status: "New",
+        data_source: "excel",
+      });
+    }
+  }
+  if (expenseRows.length > 0) {
+    const total = expenseRows.reduce((s, r) => s + Number(r.total_aed ?? 0), 0);
+    const byCategory = new Map<string, number>();
+    for (const row of expenseRows) {
+      byCategory.set(
+        row.category,
+        (byCategory.get(row.category) ?? 0) + Number(row.total_aed ?? 0),
+      );
+    }
+    const top = [...byCategory.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (total > 0) {
+      insightRows.push({
+        module: "Expenses",
+        insight_type: "Cost summary",
+        severity: "High",
+        title: `${top?.[0] ?? "Top category"} is the largest expense`,
+        summary: `Recorded expenses total AED ${fmt(total)}. ${top?.[0] ?? "The top category"} accounts for AED ${fmt(top?.[1] ?? 0)}.`,
+        recommendation:
+          "Check the highest expense line and compare it with the leads and revenue it produced.",
+        impact_estimate: `AED ${fmt(total)} recorded`,
+        confidence: 0.92,
+        status: "New",
+        data_source: "excel",
+      });
+    }
+  }
+  if (validLeads.length > 0) {
+    insightRows.push({
+      module: "CRM",
+      insight_type: "Lead summary",
+      severity: "Info",
+      title: `${validLeads.length} CRM records are ready`,
+      summary: `The workbook added ${validLeads.length} lead or WhatsApp campaign records to the CRM.`,
+      recommendation:
+        "Assign owners to the new records and follow up on the campaigns with the highest seen count.",
+      impact_estimate: `${validLeads.length} records`,
+      confidence: 0.8,
+      status: "New",
+      data_source: "excel",
+    });
+  }
+  await admin.from("ai_insights").delete().eq("data_source", "excel");
+  for (const part of chunk(insightRows)) {
+    const { error } = await admin.from("ai_insights").insert(part);
+    if (error) throw new Error(`ai_insights: ${error.message}`);
+  }
+  counts.insights = insightRows.length;
 
   return { counts, skipped, warnings };
 }

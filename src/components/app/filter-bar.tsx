@@ -19,6 +19,7 @@ const PRESETS: { id: Exclude<DatePreset, "custom">; label: string }[] = [
   { id: "30d", label: "30D" },
   { id: "90d", label: "90D" },
   { id: "180d", label: "180D" },
+  { id: "365d", label: "1Y" },
 ];
 
 export function FilterBar({ show = ["date", "country", "platform", "campaign"] }: { show?: FilterKind[] }) {

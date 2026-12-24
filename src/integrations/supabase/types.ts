@@ -14,6 +14,7 @@ export type Database = {
           confidence: number;
           country_code: string | null;
           created_at: string;
+          data_source: string;
           id: number;
           impact_estimate: string | null;
           insight_type: string;
@@ -29,6 +30,7 @@ export type Database = {
           confidence?: number;
           country_code?: string | null;
           created_at?: string;
+          data_source?: string;
           id?: number;
           impact_estimate?: string | null;
           insight_type: string;
@@ -44,6 +46,7 @@ export type Database = {
           confidence?: number;
           country_code?: string | null;
           created_at?: string;
+          data_source?: string;
           id?: number;
           impact_estimate?: string | null;
           insight_type?: string;
@@ -146,6 +149,42 @@ export type Database = {
           occurrences?: number;
           total_aed?: number | null;
           unit_amount?: number;
+        };
+        Relationships: [];
+      };
+      expense_monthly: {
+        Row: {
+          boost_aed: number;
+          data_source: string;
+          google_ads_aed: number;
+          id: number;
+          imported_at: string;
+          meta_ads_aed: number;
+          month: string;
+          paid_spend_aed: number;
+          total_publications: number;
+        };
+        Insert: {
+          boost_aed?: number;
+          data_source?: string;
+          google_ads_aed?: number;
+          id?: number;
+          imported_at?: string;
+          meta_ads_aed?: number;
+          month: string;
+          paid_spend_aed?: number;
+          total_publications?: number;
+        };
+        Update: {
+          boost_aed?: number;
+          data_source?: string;
+          google_ads_aed?: number;
+          id?: number;
+          imported_at?: string;
+          meta_ads_aed?: number;
+          month?: string;
+          paid_spend_aed?: number;
+          total_publications?: number;
         };
         Relationships: [];
       };
@@ -384,6 +423,7 @@ export type Database = {
           clicks: number;
           conversions: number;
           country_code: string;
+          data_source: string;
           date: string;
           id: number;
           impressions: number;
@@ -397,6 +437,7 @@ export type Database = {
           clicks?: number;
           conversions?: number;
           country_code: string;
+          data_source?: string;
           date: string;
           id?: number;
           impressions?: number;
@@ -410,6 +451,7 @@ export type Database = {
           clicks?: number;
           conversions?: number;
           country_code?: string;
+          data_source?: string;
           date?: string;
           id?: number;
           impressions?: number;
@@ -755,6 +797,7 @@ export type Database = {
           company: string;
           country_code: string;
           created_at: string;
+          data_source: string;
           deal_value: number;
           email: string;
           full_name: string;
@@ -775,6 +818,7 @@ export type Database = {
           company: string;
           country_code: string;
           created_at?: string;
+          data_source?: string;
           deal_value?: number;
           email: string;
           full_name: string;
@@ -1529,6 +1573,7 @@ export type Database = {
           account_id: number;
           clicks: number;
           comments: number;
+          data_source: string;
           date: string;
           engagements: number;
           followers: number;
@@ -1546,6 +1591,7 @@ export type Database = {
           account_id: number;
           clicks?: number;
           comments?: number;
+          data_source?: string;
           date: string;
           engagements?: number;
           followers?: number;
@@ -1563,6 +1609,7 @@ export type Database = {
           account_id?: number;
           clicks?: number;
           comments?: number;
+          data_source?: string;
           date?: string;
           engagements?: number;
           followers?: number;
@@ -1640,6 +1687,7 @@ export type Database = {
           comments: number;
           content: string;
           country_code: string | null;
+          data_source: string;
           engagements: number;
           format: string;
           id: number;
@@ -1663,6 +1711,7 @@ export type Database = {
           comments?: number;
           content: string;
           country_code?: string | null;
+          data_source?: string;
           engagements?: number;
           format: string;
           id?: number;
@@ -1686,6 +1735,7 @@ export type Database = {
           comments?: number;
           content?: string;
           country_code?: string | null;
+          data_source?: string;
           engagements?: number;
           format?: string;
           id?: number;
@@ -2025,6 +2075,7 @@ export type Database = {
           channel_group: string | null;
           conversions: number;
           country_code: string;
+          data_source: string;
           date: string;
           id: number;
           new_users: number;
@@ -2039,6 +2090,7 @@ export type Database = {
           channel_group?: string | null;
           conversions?: number;
           country_code: string;
+          data_source?: string;
           date: string;
           id?: number;
           new_users?: number;
@@ -2053,6 +2105,7 @@ export type Database = {
           channel_group?: string | null;
           conversions?: number;
           country_code?: string;
+          data_source?: string;
           date?: string;
           id?: number;
           new_users?: number;

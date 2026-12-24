@@ -441,6 +441,8 @@ export type SocialRecord = {
   likes: number;
   comments: number;
   shares: number;
+  saves: number;
+  story_views: number;
   clicks: number;
   video_views: number;
 };
@@ -461,6 +463,8 @@ export type ImportCounts = {
   seo_keywords: number;
   seo_metrics: number;
   expenses: number;
+  expense_monthly: number;
+  insights: number;
   competitors: number;
   business_profiles: number;
   workbook_rows: number;
@@ -650,22 +654,33 @@ export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialReco
       skipped += 1;
       continue;
     }
+    const format = text(read(row, ["format", "type", "posttype", "mediatype"])) || "Image";
+    const impressions = Math.round(
+      number(read(row, ["impressions", "imps", "views", "engagedviews"])),
+    );
+    const likes = Math.round(number(read(row, ["likes", "reactions"])));
+    const comments = Math.round(number(read(row, ["comments", "commentsadded"])));
+    const shares = Math.round(number(read(row, ["shares"])));
+    const clicks = Math.round(number(read(row, ["clicks", "clicksall", "linkclicks"])));
+    const explicitEngagements = Math.round(
+      number(read(row, ["engagements", "engagement", "interactions", "postengagements"])),
+    );
     out.push({
       published_at: published,
       platform,
       content,
-      format: text(read(row, ["format", "type", "posttype", "mediatype"])) || "Image",
+      format,
       status: text(read(row, ["status"])) || "Published",
       country_code: countryCode(read(row, ["countrycode", "country", "market"])) || null,
-      impressions: Math.round(number(read(row, ["impressions", "imps", "views", "engagedviews"]))),
+      impressions,
       reach: Math.round(number(read(row, ["reach"]))),
-      engagements: Math.round(
-        number(read(row, ["engagements", "engagement", "interactions", "postengagements"])),
-      ),
-      likes: Math.round(number(read(row, ["likes"]))),
-      comments: Math.round(number(read(row, ["comments", "commentsadded"]))),
-      shares: Math.round(number(read(row, ["shares"]))),
-      clicks: Math.round(number(read(row, ["clicks", "clicksall", "linkclicks"]))),
+      engagements: explicitEngagements || likes + comments + shares + clicks,
+      likes,
+      comments,
+      shares,
+      saves: Math.round(number(read(row, ["saves", "saved"]))),
+      story_views: /story|stories/i.test(format) ? impressions : 0,
+      clicks,
       video_views: Math.round(number(read(row, ["videoviews", "views", "engagedviews", "plays"]))),
     });
   }
@@ -980,6 +995,105 @@ export function mapSeoFilterRows(rows: RawRow[]): Mapped<SeoMetricImport> {
   return { rows: out, skipped };
 }
 
+/* ---------- social monthly, CRM and CSV inference ---------- */
+
+export type SocialMonthlyImport = {
+  platform: string;
+  date: string;
+  impressions: number;
+  clicks: number;
+  new_followers: number;
+};
+
+/** LinkedIn monthly sheet: posts, impressions, clicks and new followers per month. */
+export function mapLinkedInMonthlyRows(rows: RawRow[]): Mapped<SocialMonthlyImport> {
+  const out: SocialMonthlyImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const date = isoDate(read(row, ["month", "date"]));
+    if (!date) {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      platform: "linkedin",
+      date,
+      impressions: Math.round(number(read(row, ["impressions", "views"]))),
+      clicks: Math.round(number(read(row, ["clicks"]))),
+      new_followers: Math.round(number(read(row, ["newfollowers", "followers"]))),
+    });
+  }
+  return { rows: out, skipped };
+}
+
+/** WhatsApp campaign rows become CRM lead records when no enquiry list exists. */
+export function mapWhatsAppCampaignLeads(rows: RawRow[]): Mapped<LeadRecord> {
+  const out: LeadRecord[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const name = text(read(row, ["campaignname", "campaign", "name"]));
+    if (!name) {
+      skipped += 1;
+      continue;
+    }
+    const contacts = Math.round(number(read(row, ["contacts", "targeted", "totalcontacts"])));
+    const sent = Math.round(number(read(row, ["sentcount", "sent", "delivered"])));
+    const seen = Math.round(number(read(row, ["seencount", "seen", "read"])));
+    const created = isoDateTime(read(row, ["createddate", "createdat", "date"]));
+    out.push({
+      full_name: name,
+      company: contacts ? `${contacts} contacts` : "WhatsApp broadcast",
+      job_title: sent ? `${sent} sent` : "Campaign",
+      email: "",
+      phone: null,
+      country_code: "AE",
+      industry: "Other",
+      source: "WhatsApp",
+      product_id: null,
+      stage: "New",
+      score: contacts ? Math.min(100, Math.round((seen / contacts) * 100)) : 0,
+      deal_value: 0,
+      ...(created ? { created_at: created } : {}),
+    });
+  }
+  return { rows: out, skipped };
+}
+
+/** True for the Monthly master sheet with paid spend by month. */
+export function isMonthlyMasterSheet(name: string): boolean {
+  return /^monthly master$/i.test(name.trim());
+}
+
+/** Guess a sheet name from headers, so a single-sheet CSV still maps. */
+export function inferCsvSheetName(rows: RawRow[]): string | null {
+  const first = rows[0];
+  if (!first) return null;
+  const keys = new Set(Object.keys(first).map(normKey));
+  const has = (...names: string[]) => names.some((n) => keys.has(normKey(n)));
+  if (has("Campaign Name") && has("Contacts") && has("Seen Count")) return "WhatsApp campaigns";
+  if (has("Expense") && has("Category") && has("Total AED")) return "Expenses";
+  if (has("Month") && has("Google spend AED")) return "Monthly master";
+  if (has("Top queries") && has("Clicks") && has("Impressions")) return "SEO Queries";
+  if (has("Date") && has("Clicks") && has("Impressions") && has("Position")) return "SEO Chart";
+  if (has("Top pages") && has("Clicks") && has("Impressions")) return "SEO Pages";
+  if (has("Search Appearance") && has("Clicks")) return "SEO Search appearance";
+  if (has("Device") && has("Clicks") && has("Impressions")) return "SEO Devices";
+  if (has("Country") && has("Clicks") && has("Impressions")) return "SEO Countries";
+  if (has("Filter") && has("Value")) return "SEO Filters";
+  if (has("Post ID") && has("Publish time") && has("Post type")) return "Instagram content";
+  if (has("Month") && has("Posts") && has("New followers")) return "LinkedIn monthly";
+  if (has("Company") && has("Followers") && has("New followers")) return "LinkedIn competitors";
+  if (has("Business name") && has("Profile views")) return "Business profiles";
+  if (has("Landing page") && has("Sessions")) return "GA4 landing";
+  if (has("Session primary channel group") || has("Session source / medium")) return "GA4 channels";
+  if (has("Campaign name") && has("Amount spent (AED)")) return "Meta campaigns";
+  if (has("Campaign") && has("Cost") && has("Impr.")) return "Google campaigns";
+  if (has("Month") && has("Spend AED") && has("Conversions")) return "Google monthly";
+  if (has("Month") && has("Spend AED") && has("Messages")) return "Meta monthly";
+  if (has("Month") && has("Billed INR")) return "Boost billing";
+  return null;
+}
+
 /* ---------- Expenses ---------- */
 
 export type ExpenseImport = {
@@ -992,6 +1106,50 @@ export type ExpenseImport = {
   fx_to_aed: number;
   total_aed: number | null;
 };
+
+export type ExpenseMonthlyImport = {
+  month: string;
+  google_ads_aed: number;
+  meta_ads_aed: number;
+  boost_aed: number;
+  paid_spend_aed: number;
+  total_publications: number;
+};
+
+/** Monthly master rows: paid media spend by month for month/quarter views. */
+export function mapExpenseMonthlyRows(rows: RawRow[]): Mapped<ExpenseMonthlyImport> {
+  const out: ExpenseMonthlyImport[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const rawMonth = text(read(row, ["month", "date"]));
+    if (!rawMonth || /^ytd|total/i.test(rawMonth)) {
+      skipped += 1;
+      continue;
+    }
+    const month = isoDate(read(row, ["month", "date"]));
+    if (!month) {
+      skipped += 1;
+      continue;
+    }
+    const google = readMoney(row, ["googlespendaed", "googlespend", "googleadsaed"]);
+    const meta = readMoney(row, ["metaspendaed", "metaspend", "metaadsaed"]);
+    const boost = readMoney(row, ["boostaed", "boost", "boostinraed"]);
+    const paid = readMoney(row, ["paidspendaed", "paidspend", "totalspendaed"]);
+    if (!google && !meta && !boost && !paid) {
+      skipped += 1;
+      continue;
+    }
+    out.push({
+      month,
+      google_ads_aed: Math.round(google * 100) / 100,
+      meta_ads_aed: Math.round(meta * 100) / 100,
+      boost_aed: Math.round(boost * 100) / 100,
+      paid_spend_aed: Math.round((paid || google + meta + boost) * 100) / 100,
+      total_publications: Math.round(number(read(row, ["totalpublications", "publications"]))),
+    });
+  }
+  return { rows: out, skipped };
+}
 
 /** True for the master workbook Expenses sheet. */
 export function isExpenseSheet(name: string): boolean {

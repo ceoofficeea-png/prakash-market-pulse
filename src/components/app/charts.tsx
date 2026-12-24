@@ -235,20 +235,30 @@ export function DonutChart({
   height = 220,
   fmt,
   onSliceClick,
+  maxSlices = 8,
 }: {
   data: { name: string; value: number; color?: string | undefined; id?: string | undefined }[];
   height?: number | undefined;
   fmt?: Fmt | undefined;
   onSliceClick?: ((d: { name: string; id?: string | undefined }) => void) | undefined;
+  maxSlices?: number | undefined;
 }) {
   const total = data.reduce((s, d) => s + d.value, 0);
+  let slices = data;
+  if (data.length > maxSlices) {
+    const sorted = [...data].sort((a, b) => b.value - a.value);
+    const top = sorted.slice(0, maxSlices - 1);
+    const rest = sorted.slice(maxSlices - 1);
+    const otherValue = rest.reduce((s, d) => s + d.value, 0);
+    slices = [...top, { name: `Other (${rest.length})`, value: otherValue }];
+  }
   return (
     <div className="flex items-center gap-4">
       <div className="relative shrink-0" style={{ width: height, height }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
-              data={data}
+              data={slices}
               dataKey="value"
               nameKey="name"
               innerRadius="62%"
@@ -260,7 +270,7 @@ export function DonutChart({
                 ? { onClick: (d: unknown) => onSliceClick(d as { name: string; id?: string }), className: "cursor-pointer" }
                 : {})}
             >
-              {data.map((d, i) => (
+              {slices.map((d, i) => (
                 <Cell key={d.name} fill={d.color ?? CHART_COLORS[i % CHART_COLORS.length]} />
               ))}
             </Pie>
@@ -272,8 +282,8 @@ export function DonutChart({
           <span className="eyebrow">Total</span>
         </div>
       </div>
-      <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
-        {data.map((d, i) => (
+      <ul className="min-w-0 flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs" style={{ maxHeight: height }}>
+        {slices.map((d, i) => (
           <li
             key={d.name}
             className={cn("flex items-center justify-between gap-2", onSliceClick && "cursor-pointer hover:text-foreground")}

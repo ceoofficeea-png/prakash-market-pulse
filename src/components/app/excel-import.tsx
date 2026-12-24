@@ -42,6 +42,8 @@ const TABLE_ROWS: { key: keyof ImportCounts; label: string }[] = [
   { key: "seo_keywords", label: "SEO keywords mapped" },
   { key: "seo_metrics", label: "SEO pages, countries, devices & filters mapped" },
   { key: "expenses", label: "Expense lines mapped" },
+  { key: "expense_monthly", label: "Monthly paid-media rows mapped" },
+  { key: "insights", label: "AI insights generated" },
   { key: "competitors", label: "LinkedIn competitors mapped" },
   { key: "business_profiles", label: "Business profiles mapped" },
 ];

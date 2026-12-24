@@ -221,6 +221,7 @@ export type SeoAuditRow =
   Database["public"]["Functions"]["seo_audit_latest"]["Returns"][number];
 export type SeoWorkbookMetricRow = Row<"seo_workbook_metrics">;
 export type ExpenseRow = Row<"expenses">;
+export type ExpenseMonthlyRow = Row<"expense_monthly">;
 
 /** SEO Pages, Countries, Devices, Search appearance and Filters sheets. */
 export const useSeoWorkbookMetrics = () =>
@@ -248,6 +249,20 @@ export const useExpenses = () =>
           .from("expenses")
           .select("*")
           .order("total_aed", { ascending: false, nullsFirst: false }),
+      ),
+  });
+
+/** Monthly paid-media spend from the Monthly master sheet. */
+export const useExpenseMonthly = () =>
+  useQuery({
+    queryKey: ["expense_monthly"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("expense_monthly")
+          .select("*")
+          .order("month", { ascending: true }),
       ),
   });
 

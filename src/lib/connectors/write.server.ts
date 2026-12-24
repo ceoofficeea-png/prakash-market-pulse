@@ -382,13 +382,17 @@ export interface WebPageInput {
 export async function upsertWebPages(pages: WebPageInput[]): Promise<number> {
   if (!pages.length) return 0;
   const paths = [...new Set(pages.map((page) => page.path))];
-  const { data: existing, error } = await supabaseAdmin
-    .from("web_pages")
-    .select("id, path")
-    .in("path", paths);
-  if (error) throw new Error(`web_pages: ${error.message}`);
-
-  const byPath = new Map((existing ?? []).map((row) => [row.path, row.id]));
+  const byPath = new Map<string, number>();
+  const chunkSize = 80;
+  for (let i = 0; i < paths.length; i += chunkSize) {
+    const chunk = paths.slice(i, i + chunkSize);
+    const { data: existing, error } = await supabaseAdmin
+      .from("web_pages")
+      .select("id, path")
+      .in("path", chunk);
+    if (error) throw new Error(`web_pages: ${error.message}`);
+    for (const row of existing ?? []) byPath.set(row.path, row.id);
+  }
   let written = 0;
   for (const page of pages) {
     const payload = {

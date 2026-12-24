@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { toISODate } from "@/lib/format";
 import { COMPARISON_PERIODS, previousRange, trailingRange, type ComparisonPeriod } from "@/lib/periods";
 
-export type DatePreset = "7d" | "30d" | "90d" | "180d" | "custom";
+export type DatePreset = "7d" | "30d" | "90d" | "180d" | "365d" | "custom";
 
 export interface Filters {
   preset: DatePreset;
@@ -29,7 +29,7 @@ interface FiltersContextValue extends Filters {
   setComparison: (period: ComparisonPeriod) => void;
 }
 
-const PRESET_DAYS: Record<Exclude<DatePreset, "custom">, number> = { "7d": 7, "30d": 30, "90d": 90, "180d": 180 };
+const PRESET_DAYS: Record<Exclude<DatePreset, "custom">, number> = { "7d": 7, "30d": 30, "90d": 90, "180d": 180, "365d": 365 };
 
 function rangeFor(days: number) {
   const to = new Date();
