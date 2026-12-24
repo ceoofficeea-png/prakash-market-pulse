@@ -14,6 +14,82 @@
 -- Safe to re-run: functions use create or replace, triggers and policies are
 -- dropped before creation, and tables are checked with to_regclass.
 
+-- Return-type guard: drop any older function with a different result type before
+-- creating the new definition. Policies that depend on the old function are
+-- saved here and recreated below against the new function.
+do $guards$
+declare
+  f record;
+  fn_oid oid;
+  pol record;
+begin
+  drop table if exists _recreated_policies;
+  create temp table _recreated_policies (
+    schema_name text not null,
+    table_name text not null,
+    policy_name text not null,
+    permissive text not null,
+    cmd text not null,
+    roles text not null,
+    using_expr text,
+    check_expr text
+  );
+  for f in
+    select * from (values
+      ('guard_lead_score_write()', 'trigger'),
+      ('guard_task_completion()', 'trigger'),
+      ('has_active_auth_session()', 'boolean'),
+      ('user_has_module(text)', 'boolean')
+    ) as v(sig, expected)
+  loop
+    fn_oid := to_regprocedure('public.' || f.sig);
+    if fn_oid is not null
+       and pg_get_function_result(fn_oid) <> f.expected then
+      for pol in
+        select n.nspname as schema_name,
+               c.relname as table_name,
+               p.polname as policy_name,
+               case when p.polpermissive then 'PERMISSIVE' else 'RESTRICTIVE' end as permissive,
+               case p.polcmd
+                 when 'r' then 'SELECT'
+                 when 'a' then 'INSERT'
+                 when 'w' then 'UPDATE'
+                 when 'd' then 'DELETE'
+                 else 'ALL'
+               end as cmd,
+               array_to_string(array(
+                 select case when r = 0 then 'public'
+                             else quote_ident(pg_get_userbyid(r)::text) end
+                   from unnest(p.polroles) r
+               ), ', ') as roles,
+               pg_get_expr(p.polqual, p.polrelid) as using_expr,
+               pg_get_expr(p.polwithcheck, p.polrelid) as check_expr
+          from pg_policy p
+          join pg_class c on c.oid = p.polrelid
+          join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public'
+           and exists (
+             select 1
+               from pg_depend d
+              where d.classid = 'pg_policy'::regclass
+                and d.objid = p.oid
+                and d.refclassid = 'pg_proc'::regclass
+                and d.refobjid = fn_oid
+           )
+      loop
+        insert into _recreated_policies
+          (schema_name, table_name, policy_name, permissive, cmd, roles, using_expr, check_expr)
+        values
+          (pol.schema_name, pol.table_name, pol.policy_name, pol.permissive, pol.cmd,
+           pol.roles, pol.using_expr, pol.check_expr);
+        execute format('drop policy %I on %I.%I', pol.policy_name, pol.schema_name, pol.table_name);
+      end loop;
+      execute format('drop function public.%s', f.sig);
+    end if;
+  end loop;
+end;
+$guards$;
+
 -- 1. Lead score on insert ------------------------------------------------------
 create or replace function public.guard_lead_score_write()
 returns trigger
@@ -243,6 +319,33 @@ $$;
 grant execute on function public.check_user_active_session(uuid) to authenticated;
 grant execute on function public.can_user_upload_excel() to authenticated;
 grant execute on function public.admin_terminate_user_session(uuid) to authenticated;
+
+-- Recreate the policies that were dropped with an old function, now bound to
+-- the new function definition.
+do $policies$
+declare
+  pol record;
+begin
+  if to_regclass('_recreated_policies') is not null then
+    for pol in select * from _recreated_policies loop
+      execute format(
+        'create policy %I on %I.%I as %s for %s to %s%s%s',
+        pol.policy_name,
+        pol.schema_name,
+        pol.table_name,
+        pol.permissive,
+        pol.cmd,
+        pol.roles,
+        case when pol.using_expr is not null
+             then ' using (' || pol.using_expr || ')' else '' end,
+        case when pol.check_expr is not null
+             then ' with check (' || pol.check_expr || ')' else '' end
+      );
+    end loop;
+    drop table _recreated_policies;
+  end if;
+end;
+$policies$;
 
 -- 4. Module-scoped and session-scoped read policies ---------------------------
 do $$

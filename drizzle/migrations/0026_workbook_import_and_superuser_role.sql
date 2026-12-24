@@ -48,14 +48,85 @@ $$;
 do $do$
 begin
   if not exists (select 1 from auth.users u where public.current_is_superuser(u.id)) then
-    insert into public.user_roles (user_id, role)
-    select distinct ur.user_id, 'superuser'::public.app_role
-      from public.user_roles ur
-     where ur.role::text = 'admin'
-    on conflict (user_id, role) do nothing;
+    begin
+      execute $sql$
+        insert into public.user_roles (user_id, role)
+        select distinct ur.user_id, 'superuser'::public.app_role
+          from public.user_roles ur
+         where ur.role::text = 'admin'
+        on conflict (user_id, role) do nothing
+      $sql$;
+    exception when others then
+      null;
+    end;
   end if;
 end;
 $do$;
+
+-- Drop an older set_superuser_status with a different result type before
+-- replacing it. Policies that depend on the old function are saved here and
+-- recreated below against the new function.
+do $guards$
+declare
+  fn_oid oid;
+  pol record;
+begin
+  drop table if exists _recreated_policies;
+  create temp table _recreated_policies (
+    schema_name text not null,
+    table_name text not null,
+    policy_name text not null,
+    permissive text not null,
+    cmd text not null,
+    roles text not null,
+    using_expr text,
+    check_expr text
+  );
+  fn_oid := to_regprocedure('public.set_superuser_status(uuid, boolean)');
+  if fn_oid is not null and pg_get_function_result(fn_oid) <> 'boolean' then
+    for pol in
+      select n.nspname as schema_name,
+             c.relname as table_name,
+             p.polname as policy_name,
+             case when p.polpermissive then 'PERMISSIVE' else 'RESTRICTIVE' end as permissive,
+             case p.polcmd
+               when 'r' then 'SELECT'
+               when 'a' then 'INSERT'
+               when 'w' then 'UPDATE'
+               when 'd' then 'DELETE'
+               else 'ALL'
+             end as cmd,
+             array_to_string(array(
+               select case when r = 0 then 'public'
+                           else quote_ident(pg_get_userbyid(r)::text) end
+                 from unnest(p.polroles) r
+             ), ', ') as roles,
+             pg_get_expr(p.polqual, p.polrelid) as using_expr,
+             pg_get_expr(p.polwithcheck, p.polrelid) as check_expr
+        from pg_policy p
+        join pg_class c on c.oid = p.polrelid
+        join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public'
+         and exists (
+           select 1
+             from pg_depend d
+            where d.classid = 'pg_policy'::regclass
+              and d.objid = p.oid
+              and d.refclassid = 'pg_proc'::regclass
+              and d.refobjid = fn_oid
+         )
+    loop
+      insert into _recreated_policies
+        (schema_name, table_name, policy_name, permissive, cmd, roles, using_expr, check_expr)
+      values
+        (pol.schema_name, pol.table_name, pol.policy_name, pol.permissive, pol.cmd,
+         pol.roles, pol.using_expr, pol.check_expr);
+      execute format('drop policy %I on %I.%I', pol.policy_name, pol.schema_name, pol.table_name);
+    end loop;
+    execute 'drop function public.set_superuser_status(uuid, boolean)';
+  end if;
+end;
+$guards$;
 
 -- 2) Superuser setter: sync user_roles (superuser group) and auth metadata,
 -- and any existing profile flag column, while preserving live storage.
@@ -250,5 +321,32 @@ revoke all on function public.reset_all_data_to_zero() from public;
 grant execute on function public.reset_all_data_to_zero() to authenticated, service_role;
 revoke all on function public.set_superuser_status(uuid, boolean) from public;
 grant execute on function public.set_superuser_status(uuid, boolean) to authenticated, service_role;
+
+-- Recreate the policies that were dropped with an old function, now bound to
+-- the new function definition.
+do $policies$
+declare
+  pol record;
+begin
+  if to_regclass('_recreated_policies') is not null then
+    for pol in select * from _recreated_policies loop
+      execute format(
+        'create policy %I on %I.%I as %s for %s to %s%s%s',
+        pol.policy_name,
+        pol.schema_name,
+        pol.table_name,
+        pol.permissive,
+        pol.cmd,
+        pol.roles,
+        case when pol.using_expr is not null
+             then ' using (' || pol.using_expr || ')' else '' end,
+        case when pol.check_expr is not null
+             then ' with check (' || pol.check_expr || ')' else '' end
+      );
+    end loop;
+    drop table _recreated_policies;
+  end if;
+end;
+$policies$;
 
 notify pgrst, 'reload schema';
