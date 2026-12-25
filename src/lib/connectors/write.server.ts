@@ -176,13 +176,14 @@ export async function replaceAccountDaily(
     .from("social_account_daily")
     .delete()
     .eq("account_id", accountId)
+    .eq("data_source", "api")
     .gte("date", from)
     .lte("date", to);
   if (deleteError) throw new Error(`social_account_daily: ${deleteError.message}`);
 
   const { error } = await supabaseAdmin
     .from("social_account_daily")
-    .insert(rows.map((row) => ({ account_id: accountId, ...row })));
+    .insert(rows.map((row) => ({ account_id: accountId, data_source: "api", ...row })));
   if (error) throw new Error(`social_account_daily: ${error.message}`);
   return rows.length;
 }
@@ -296,6 +297,7 @@ export async function replaceChannelDaily(
       .from("channel_daily_metrics")
       .delete()
       .eq("platform", platform)
+      .eq("data_source", "api")
       .eq("campaign_id", campaignId)
       .gte("date", from)
       .lte("date", to);
@@ -304,6 +306,7 @@ export async function replaceChannelDaily(
 
   const { error } = await supabaseAdmin.from("channel_daily_metrics").insert(
     rows.map((row) => ({
+      data_source: "api",
       date: row.date,
       campaign_id: row.campaignId,
       country_code: row.countryCode,
@@ -345,12 +348,14 @@ export async function replaceWebDaily(
     .from("web_daily_metrics")
     .delete()
     .eq("source", source)
+    .eq("data_source", "api")
     .gte("date", from)
     .lte("date", to);
   if (deleteError) throw new Error(`web_daily_metrics: ${deleteError.message}`);
 
   const { error } = await supabaseAdmin.from("web_daily_metrics").insert(
     rows.map((row) => ({
+      data_source: "api",
       date: row.date,
       country_code: row.countryCode,
       source,

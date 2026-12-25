@@ -179,27 +179,61 @@ function seconds(value: unknown): number {
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-function monthStart(value: unknown): string | null {
+/**
+ * Reporting year established by the attached master workbook. A sheet date
+ * with no explicit year uses this year; the server derives the year from the
+ * workbook contents when it can and passes it through. The current system
+ * date is never used.
+ */
+export const WORKBOOK_REPORTING_YEAR = 2026;
+
+/** Explicit unknown-date sentinel. It is never written to dated tables. */
+export const UNKNOWN_DATE = "1970-01-01";
+export const UNKNOWN_DATETIME = "1970-01-01T00:00:00.000Z";
+export const isUnknownDate = (value: string | null | undefined): boolean =>
+  !value || value.startsWith("1970-01-01");
+
+function monthStart(value: unknown, reportingYear = WORKBOOK_REPORTING_YEAR): string | null {
   const s = text(value);
   const hit = s.match(/^([A-Za-z]{3,9})(?:[\s-]+(\d{4}))?$/);
   if (!hit?.[1]) return null;
   const token = hit[1].toLowerCase().slice(0, 3);
   const idx = MONTHS.indexOf(token);
   if (idx < 0) return null;
-  const year = Number(hit[2]) || new Date().getFullYear();
+  const year = Number(hit[2]) || reportingYear;
   return `${year}-${String(idx + 1).padStart(2, "0")}-01`;
 }
 
-/** Date used for aggregate sheets that have no date or month column. */
+/** Month number 1..12 from a month name or date value; null when unknown. */
+export function monthNumber(value: unknown): number | null {
+  const s = text(value);
+  const hit = s.match(/^([A-Za-z]{3,9})(?:[\s-]+(\d{4}))?$/);
+  if (hit?.[1]) {
+    const idx = MONTHS.indexOf(hit[1].toLowerCase().slice(0, 3));
+    if (idx >= 0) return idx + 1;
+  }
+  const iso = s.match(/^\d{4}-(\d{2})/);
+  if (iso?.[1]) {
+    const n = Number(iso[1]);
+    if (n >= 1 && n <= 12) return n;
+  }
+  return null;
+}
+
+/**
+ * Date used for aggregate sheets that have no date or month column. This is an
+ * explicit unknown sentinel, never today's date. The server does not write
+ * sentinel dates into dated tables.
+ */
 export function aggregateDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return UNKNOWN_DATE;
 }
 
 function aggregateDateTime(): string {
-  return new Date().toISOString();
+  return UNKNOWN_DATETIME;
 }
 
-function isoDate(value: unknown): string | null {
+function isoDate(value: unknown, reportingYear = WORKBOOK_REPORTING_YEAR): string | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
   }
@@ -210,13 +244,13 @@ function isoDate(value: unknown): string | null {
   }
   const s = text(value);
   if (!s) return null;
-  const byMonth = monthStart(s);
+  const byMonth = monthStart(s, reportingYear);
   if (byMonth) return byMonth;
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
 
-function isoDateTime(value: unknown): string | null {
+function isoDateTime(value: unknown, reportingYear = WORKBOOK_REPORTING_YEAR): string | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value.toISOString();
   }
@@ -226,7 +260,7 @@ function isoDateTime(value: unknown): string | null {
   }
   const s = text(value);
   if (!s) return null;
-  const byMonth = monthStart(s);
+  const byMonth = monthStart(s, reportingYear);
   if (byMonth) return `${byMonth}T00:00:00.000Z`;
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
@@ -450,7 +484,7 @@ export type SocialRecord = {
 export type WebRecord = InsertOf<"web_daily_metrics">;
 export type LeadRecord = InsertOf<"leads">;
 
-export type Mapped<T> = { rows: T[]; skipped: number };
+export type Mapped<T> = { rows: T[]; skipped: number; skippedReasons?: string[] };
 
 /** Rows written per table by one import, and the rows left out. */
 export type ImportCounts = {
@@ -468,12 +502,35 @@ export type ImportCounts = {
   competitors: number;
   business_profiles: number;
   workbook_rows: number;
+  monthly_master_metrics: number;
+  workbook_metric_rows: number;
+};
+
+export type ImportSummaryRow = {
+  sheet: string;
+  imported: number;
+  updated: number;
+  skipped: number;
+  reason: string;
+};
+
+export type ImportTotals = {
+  imported: number;
+  updated: number;
+  skipped: number;
+  facebookFollowers: number;
+  instagramFollowers: number;
+  totalFollowerGrowth: number;
+  aedSpendIngested: number;
 };
 
 export type ImportResult = {
   counts: ImportCounts;
   skipped: ImportCounts;
   warnings: string[];
+  summary: ImportSummaryRow[];
+  totals: ImportTotals;
+  reportingYear: number | null;
 };
 
 /* ---------- mappers ---------- */
@@ -504,7 +561,7 @@ const DATE_ALIASES = [
   "month",
 ];
 
-export function mapCampaignRows(rows: RawRow[], sheetName = ""): Mapped<CampaignRecord> {
+export function mapCampaignRows(rows: RawRow[], sheetName = "", reportingYear = WORKBOOK_REPORTING_YEAR, ): Mapped<CampaignRecord> {
   const out: CampaignRecord[] = [];
   let skipped = 0;
   for (const row of rows) {
@@ -519,7 +576,7 @@ export function mapCampaignRows(rows: RawRow[], sheetName = ""): Mapped<Campaign
       text(read(row, ["code", "campaigncode", "campaignid"])) ||
       (name ? campaignCodeForName(name) : "");
     const start =
-      isoDate(read(row, ["startdate", "start", "from", "date", "month", "publishtime"])) ??
+      isoDate(read(row, ["startdate", "start", "from", "date", "month", "publishtime"]), reportingYear) ??
       (sheetName ? aggregateDate() : null);
     if (!code || !name || !start) {
       skipped += 1;
@@ -560,13 +617,13 @@ export function mapCampaignRows(rows: RawRow[], sheetName = ""): Mapped<Campaign
   return { rows: out, skipped };
 }
 
-export function mapChannelRows(rows: RawRow[], sheetName = ""): Mapped<ChannelRecord> {
+export function mapChannelRows(rows: RawRow[], sheetName = "", reportingYear = WORKBOOK_REPORTING_YEAR): Mapped<ChannelRecord> {
   const out: ChannelRecord[] = [];
   let skipped = 0;
   const fallbackPlatform = paidPlatformForSheet(sheetName);
   for (const row of rows) {
     const date =
-      isoDate(read(row, ["date", "day", "reportdate", "month", "periodmonth", "publishtime"])) ??
+      isoDate(read(row, ["date", "day", "reportdate", "month", "periodmonth", "publishtime"]), reportingYear) ??
       (sheetName ? aggregateDate() : null);
     const campaignRef =
       text(
@@ -631,7 +688,7 @@ export function mapChannelRows(rows: RawRow[], sheetName = ""): Mapped<ChannelRe
   return { rows: out, skipped };
 }
 
-export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialRecord> {
+export function mapSocialRows(rows: RawRow[], sheetName = "", reportingYear = WORKBOOK_REPORTING_YEAR): Mapped<SocialRecord> {
   const out: SocialRecord[] = [];
   let skipped = 0;
   const fallbackPlatform = socialPlatformForSheet(sheetName);
@@ -649,6 +706,7 @@ export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialReco
     const published =
       isoDateTime(
         read(row, ["publishedat", "published", "postdate", "date", "createdat", ...DATE_ALIASES]),
+        reportingYear,
       ) ?? (sheetName ? aggregateDateTime() : null);
     if (!platform || !published) {
       skipped += 1;
@@ -689,12 +747,12 @@ export function mapSocialRows(rows: RawRow[], sheetName = ""): Mapped<SocialReco
 
 const PAGE_URL_ALIASES = ["pagepathandscreenclass", "landingpage", "toppages", "page", "path"];
 
-export function mapWebRows(rows: RawRow[], sheetName = ""): Mapped<WebRecord> {
+export function mapWebRows(rows: RawRow[], sheetName = "", reportingYear = WORKBOOK_REPORTING_YEAR): Mapped<WebRecord> {
   const out: WebRecord[] = [];
   let skipped = 0;
   for (const row of rows) {
     const date =
-      isoDate(read(row, ["date", "day", "month", "periodmonth"])) ??
+      isoDate(read(row, ["date", "day", "month", "periodmonth"]), reportingYear) ??
       (sheetName ? aggregateDate() : null);
     const country =
       countryCode(read(row, ["countrycode", "country", "market", "geography"])) ||
@@ -1003,14 +1061,24 @@ export type SocialMonthlyImport = {
   impressions: number;
   clicks: number;
   new_followers: number;
+  posts: number;
+  page_views: number;
 };
 
-/** LinkedIn monthly sheet: posts, impressions, clicks and new followers per month. */
-export function mapLinkedInMonthlyRows(rows: RawRow[]): Mapped<SocialMonthlyImport> {
+/** LinkedIn monthly sheet: posts, impressions, clicks, page views and followers per month. */
+export function mapLinkedInMonthlyRows(
+  rows: RawRow[],
+  reportingYear = WORKBOOK_REPORTING_YEAR,
+): Mapped<SocialMonthlyImport> {
   const out: SocialMonthlyImport[] = [];
   let skipped = 0;
   for (const row of rows) {
-    const date = isoDate(read(row, ["month", "date"]));
+    const rawMonth = text(read(row, ["month", "date"]));
+    if (!rawMonth || /^ytd|total/i.test(rawMonth)) {
+      skipped += 1;
+      continue;
+    }
+    const date = isoDate(rawMonth, reportingYear);
     if (!date) {
       skipped += 1;
       continue;
@@ -1021,42 +1089,20 @@ export function mapLinkedInMonthlyRows(rows: RawRow[]): Mapped<SocialMonthlyImpo
       impressions: Math.round(number(read(row, ["impressions", "views"]))),
       clicks: Math.round(number(read(row, ["clicks"]))),
       new_followers: Math.round(number(read(row, ["newfollowers", "followers"]))),
+      posts: Math.round(number(read(row, ["posts"]))),
+      page_views: Math.round(number(read(row, ["pageviews"]))),
     });
   }
   return { rows: out, skipped };
 }
 
-/** WhatsApp campaign rows become CRM lead records when no enquiry list exists. */
+/**
+ * WhatsApp campaign rows are delivery metrics, not CRM leads. This function is
+ * kept for API compatibility and returns no lead records; the structured
+ * workbook metrics table stores the campaign delivery figures instead.
+ */
 export function mapWhatsAppCampaignLeads(rows: RawRow[]): Mapped<LeadRecord> {
-  const out: LeadRecord[] = [];
-  let skipped = 0;
-  for (const row of rows) {
-    const name = text(read(row, ["campaignname", "campaign", "name"]));
-    if (!name) {
-      skipped += 1;
-      continue;
-    }
-    const contacts = Math.round(number(read(row, ["contacts", "targeted", "totalcontacts"])));
-    const sent = Math.round(number(read(row, ["sentcount", "sent", "delivered"])));
-    const seen = Math.round(number(read(row, ["seencount", "seen", "read"])));
-    const created = isoDateTime(read(row, ["createddate", "createdat", "date"]));
-    out.push({
-      full_name: name,
-      company: contacts ? `${contacts} contacts` : "WhatsApp broadcast",
-      job_title: sent ? `${sent} sent` : "Campaign",
-      email: "",
-      phone: null,
-      country_code: "AE",
-      industry: "Other",
-      source: "WhatsApp",
-      product_id: null,
-      stage: "New",
-      score: contacts ? Math.min(100, Math.round((seen / contacts) * 100)) : 0,
-      deal_value: 0,
-      ...(created ? { created_at: created } : {}),
-    });
-  }
-  return { rows: out, skipped };
+  return { rows: [], skipped: rows.length, skippedReasons: rows.map(() => "WhatsApp delivery metrics are not CRM leads") };
 }
 
 /** True for the Monthly master sheet with paid spend by month. */
@@ -1269,7 +1315,15 @@ export function mapWebPageRows(rows: RawRow[]): Mapped<WebPageImport> {
   let skipped = 0;
   for (const row of rows) {
     const path = text(
-      read(row, ["landingpage", "landingpagepath", "page", "pagepath", "path", "toppages"]),
+      read(row, [
+        "landingpage",
+        "landingpagepath",
+        "pagepathandscreenclass",
+        "page",
+        "pagepath",
+        "path",
+        "toppages",
+      ]),
     );
     if (!path) {
       skipped += 1;
@@ -1292,6 +1346,376 @@ export function mapWebPageRows(rows: RawRow[]): Mapped<WebPageImport> {
     });
   }
   return { rows: out, skipped };
+}
+
+/* ---------- 46-sheet workbook registry ---------- */
+
+export type WorkbookSheetSpec = {
+  name: string;
+  module: string;
+  /** Dedicated structured destination, when one exists. */
+  destination: string;
+};
+
+/** Every sheet in the attached master workbook, in workbook order. */
+export const WORKBOOK_SHEET_SPECS: WorkbookSheetSpec[] = [
+  { name: "Expenses", module: "expenses", destination: "expenses" },
+  { name: "Monthly master", module: "expenses", destination: "monthly_master_metrics" },
+  { name: "Boost billing", module: "expenses", destination: "workbook_metric_rows" },
+  { name: "Google monthly", module: "ads", destination: "channel_daily_metrics" },
+  { name: "Meta monthly", module: "ads", destination: "channel_daily_metrics" },
+  { name: "Google campaigns", module: "ads", destination: "campaigns+channel_daily_metrics" },
+  { name: "Google campaign types", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Google countries", module: "ads", destination: "channel_daily_metrics" },
+  { name: "Google ad types", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Google asset groups", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Google conversion actions", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Meta campaigns", module: "ads", destination: "campaigns+channel_daily_metrics" },
+  { name: "Meta countries", module: "ads", destination: "channel_daily_metrics" },
+  { name: "Meta platforms", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Meta gender", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Meta age", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Meta objectives", module: "ads", destination: "workbook_metric_rows" },
+  { name: "Facebook content types", module: "social", destination: "workbook_metric_rows" },
+  { name: "Facebook content", module: "social", destination: "social_posts" },
+  { name: "Instagram content types", module: "social", destination: "workbook_metric_rows" },
+  { name: "Instagram content", module: "social", destination: "social_posts" },
+  { name: "Stories content types", module: "social", destination: "workbook_metric_rows" },
+  { name: "Stories content", module: "social", destination: "social_posts" },
+  { name: "YouTube content", module: "social", destination: "social_posts" },
+  { name: "YouTube geography", module: "social", destination: "workbook_metric_rows" },
+  { name: "YouTube traffic", module: "social", destination: "workbook_metric_rows" },
+  { name: "YouTube formats", module: "social", destination: "workbook_metric_rows" },
+  { name: "GA4 channels", module: "web", destination: "workbook_metric_rows" },
+  { name: "GA4 sources", module: "web", destination: "workbook_metric_rows" },
+  { name: "GA4 acquisition", module: "web", destination: "workbook_metric_rows" },
+  { name: "GA4 pages", module: "web", destination: "web_pages" },
+  { name: "GA4 age gender", module: "web", destination: "workbook_metric_rows" },
+  { name: "GA4 countries", module: "web", destination: "workbook_metric_rows" },
+  { name: "GA4 events", module: "web", destination: "workbook_metric_rows" },
+  { name: "GA4 landing", module: "web", destination: "web_pages" },
+  { name: "SEO Chart", module: "web", destination: "seo_search_daily" },
+  { name: "SEO Queries", module: "web", destination: "seo_keywords" },
+  { name: "SEO Pages", module: "web", destination: "seo_workbook_metrics" },
+  { name: "SEO Countries", module: "web", destination: "seo_workbook_metrics" },
+  { name: "SEO Devices", module: "web", destination: "seo_workbook_metrics" },
+  { name: "SEO Search appearance", module: "web", destination: "seo_workbook_metrics" },
+  { name: "SEO Filters", module: "web", destination: "seo_workbook_metrics" },
+  { name: "Business profiles", module: "social", destination: "workbook_metric_rows" },
+  { name: "WhatsApp campaigns", module: "campaigns", destination: "workbook_metric_rows" },
+  { name: "LinkedIn monthly", module: "social", destination: "social_account_daily" },
+  { name: "LinkedIn competitors", module: "competitors", destination: "competitor_monthly+workbook_metric_rows" },
+];
+
+const SHEET_SPEC_BY_KEY = new Map(
+  WORKBOOK_SHEET_SPECS.map((spec) => [spec.name.trim().toLowerCase(), spec]),
+);
+
+export function sheetSpec(name: string): WorkbookSheetSpec | null {
+  return SHEET_SPEC_BY_KEY.get(name.trim().toLowerCase()) ?? null;
+}
+
+export function sheetModule(name: string): string {
+  const spec = sheetSpec(name);
+  if (spec) return spec.module;
+  const category = classifySheet(name);
+  if (category === "campaigns") return "ads";
+  if (category === "social") return "social";
+  if (category === "web" || category === "keywords") return "web";
+  if (category === "competitors") return "competitors";
+  if (category === "leads") return "crm";
+  if (category === "summary") return "expenses";
+  return "reports";
+}
+
+/** Sheets whose rows are individual posts that can also fill social_posts. */
+export function isSocialContentSheet(name: string): boolean {
+  return /^(facebook content|instagram content|stories content|youtube content)$/i.test(name.trim());
+}
+
+/** Sheets that hold campaign-level rows suitable for campaigns/channel tables. */
+export function isCampaignMetricSheet(name: string): boolean {
+  return /^(google monthly|meta monthly|google campaigns|meta campaigns|google countries|meta countries)$/i.test(
+    name.trim(),
+  );
+}
+
+/** Unique years present in workbook cells (never the system date). */
+export function detectReportingYear(sheets: RawSheet[]): number | null {
+  const counts = new Map<number, number>();
+  for (const sheet of sheets) {
+    for (const row of sheet.rows) {
+      for (const value of Object.values(row)) {
+        if (value instanceof Date && !Number.isNaN(value.getTime())) {
+          const y = value.getUTCFullYear();
+          if (y >= 2000 && y <= 2100) counts.set(y, (counts.get(y) ?? 0) + 1);
+          continue;
+        }
+        const s = text(value);
+        if (!s) continue;
+        for (const match of s.matchAll(/\b(20\d{2})\b/g)) {
+          const y = Number(match[1]);
+          if (y >= 2000 && y <= 2100) counts.set(y, (counts.get(y) ?? 0) + 1);
+        }
+      }
+    }
+  }
+  let best: number | null = null;
+  let bestCount = 0;
+  for (const [year, count] of counts) {
+    if (count > bestCount || (count === bestCount && best !== null && year > best)) {
+      best = year;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+/** Latest real date found in the workbook, or null. */
+export function detectReportingEndDate(sheets: RawSheet[], reportingYear: number | null): string | null {
+  let latest: string | null = null;
+  for (const sheet of sheets) {
+    for (const row of sheet.rows) {
+      for (const [key, value] of Object.entries(row)) {
+        if (!/(date|day|month|period|publish|created)/i.test(key)) continue;
+        const d = isoDate(value, reportingYear ?? WORKBOOK_REPORTING_YEAR);
+        if (d && !isUnknownDate(d) && (!latest || d > latest)) latest = d;
+      }
+    }
+  }
+  return latest;
+}
+
+/* ---------- Monthly master: all 27 fields ---------- */
+
+export type MonthlyMasterImport = {
+  month: string | null;
+  reporting_year: number | null;
+  month_number: number;
+  month_name: string;
+  google_spend_aed: number;
+  meta_spend_aed: number;
+  boost_inr: number;
+  boost_aed: number;
+  paid_spend_aed: number;
+  total_publications: number;
+  google_impressions: number;
+  meta_impressions: number;
+  google_clicks: number;
+  meta_link_clicks: number;
+  fb_views: number;
+  ig_views: number;
+  yt_views: number;
+  fb_follows: number;
+  ig_follows: number;
+  fb_posts: number;
+  ig_posts: number;
+  ig_stories: number;
+  yt_uploads: number;
+  linkedin_posts: number;
+  seo_clicks: number;
+  seo_impressions: number;
+  wa_campaigns: number;
+  wa_targeted: number;
+  wa_delivered: number;
+  wa_read: number;
+};
+
+const MONTHLY_MASTER_FIELDS: { key: keyof Omit<MonthlyMasterImport, "month" | "reporting_year" | "month_number" | "month_name">; aliases: string[]; integer?: boolean }[] = [
+  { key: "google_spend_aed", aliases: ["googlespendaed", "googlespend", "googleadsaed"] },
+  { key: "meta_spend_aed", aliases: ["metaspendaed", "metaspend", "metaadsaed"] },
+  { key: "boost_inr", aliases: ["boostinr"] },
+  { key: "boost_aed", aliases: ["boostaed", "boost"] },
+  { key: "paid_spend_aed", aliases: ["paidspendaed", "paidspend", "totalspendaed"] },
+  { key: "total_publications", aliases: ["totalpublications", "publications"], integer: true },
+  { key: "google_impressions", aliases: ["googleimpressions"], integer: true },
+  { key: "meta_impressions", aliases: ["metaimpressions"], integer: true },
+  { key: "google_clicks", aliases: ["googleclicks"], integer: true },
+  { key: "meta_link_clicks", aliases: ["metalinkclicks", "linkclicks"], integer: true },
+  { key: "fb_views", aliases: ["fbviews", "facebookviews"], integer: true },
+  { key: "ig_views", aliases: ["igviews", "instagramviews"], integer: true },
+  { key: "yt_views", aliases: ["ytviews", "youtubeviews"], integer: true },
+  { key: "fb_follows", aliases: ["fbfollows", "facebookfollows"], integer: true },
+  { key: "ig_follows", aliases: ["igfollows", "instagramfollows"], integer: true },
+  { key: "fb_posts", aliases: ["fbposts", "facebookposts"], integer: true },
+  { key: "ig_posts", aliases: ["igposts", "instagramposts"], integer: true },
+  { key: "ig_stories", aliases: ["igstories", "instagramstories"], integer: true },
+  { key: "yt_uploads", aliases: ["ytuploads", "youtubeuploads"], integer: true },
+  { key: "linkedin_posts", aliases: ["linkedinposts"], integer: true },
+  { key: "seo_clicks", aliases: ["seoclicks"], integer: true },
+  { key: "seo_impressions", aliases: ["seoimpressions"], integer: true },
+  { key: "wa_campaigns", aliases: ["wacampaigns"], integer: true },
+  { key: "wa_targeted", aliases: ["watargeted"], integer: true },
+  { key: "wa_delivered", aliases: ["wadelivered"], integer: true },
+  { key: "wa_read", aliases: ["waread"], integer: true },
+];
+
+/** Monthly master sheet: all 27 fields, one row per real month. YTD is skipped. */
+export function mapMonthlyMasterRows(
+  rows: RawRow[],
+  options: { reportingYear?: number | null } = {},
+): Mapped<MonthlyMasterImport> {
+  const out: MonthlyMasterImport[] = [];
+  const skippedReasons: string[] = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const hasAnyValue = Object.values(row).some((v) => v !== null && v !== undefined && String(v).trim() !== "");
+    if (!hasAnyValue) {
+      skipped += 1;
+      skippedReasons.push("empty row");
+      continue;
+    }
+    const rawMonth = text(read(row, ["month", "date"]));
+    if (!rawMonth) {
+      skipped += 1;
+      skippedReasons.push("month is missing");
+      continue;
+    }
+    if (/^(ytd|total|grand total)/i.test(rawMonth)) {
+      skipped += 1;
+      skippedReasons.push(`YTD total row skipped: ${rawMonth}`);
+      continue;
+    }
+    const num = monthNumber(rawMonth);
+    if (!num) {
+      skipped += 1;
+      skippedReasons.push(`unrecognised month: ${rawMonth}`);
+      continue;
+    }
+    const explicitYear = Number(rawMonth.match(/\b(20\d{2})\b/)?.[1]) || null;
+    const reportingYear = explicitYear ?? options.reportingYear ?? null;
+    const month = reportingYear
+      ? `${reportingYear}-${String(num).padStart(2, "0")}-01`
+      : null;
+
+    const values = {} as Record<string, number>;
+    let hasMetric = false;
+    for (const field of MONTHLY_MASTER_FIELDS) {
+      const raw = read(row, field.aliases);
+      const n = number(raw);
+      if (n !== 0) hasMetric = true;
+      values[field.key] = field.integer ? Math.round(n) : Math.round(n * 100) / 100;
+    }
+    if (!hasMetric) {
+      skipped += 1;
+      skippedReasons.push(`no metrics for ${rawMonth}`);
+      continue;
+    }
+    out.push({
+      month,
+      reporting_year: reportingYear,
+      month_number: num,
+      month_name: rawMonth.slice(0, 3).toUpperCase(),
+      ...(values as Omit<MonthlyMasterImport, "month" | "reporting_year" | "month_number" | "month_name">),
+    });
+  }
+  return { rows: out, skipped, skippedReasons };
+}
+
+/* ---------- Normalised per-sheet workbook metrics ---------- */
+
+export type WorkbookMetricImport = {
+  sheet_name: string;
+  module: string;
+  period_month: string | null;
+  reporting_year: number | null;
+  row_key: string;
+  dimensions: Record<string, unknown>;
+  metrics: Record<string, number>;
+  source_row: RawRow;
+};
+
+const DATE_COLUMN_ALIASES = [
+  "date",
+  "day",
+  "month",
+  "periodmonth",
+  "publishtime",
+  "createddate",
+  "videopublishtime",
+];
+
+/** True when a cell holds a numeric metric that should be kept as a number. */
+function isNumericMetric(value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string") return false;
+  const s = value.trim();
+  if (!s || /^\d{4}-\d{2}-\d{2}/.test(s)) return false;
+  if (/^[A-Za-z]{3,9}(?:[\s-]+\d{4})?$/.test(s)) return false;
+  return /^-?[\d,]+(?:\.\d+)?%?$/.test(s);
+}
+
+/**
+ * Map one workbook sheet row into a dimension/metric record. Every meaningful
+ * column is retained; numeric columns go to metrics and text columns to
+ * dimensions. The row key is deterministic so re-import updates the same row.
+ */
+export function mapWorkbookMetricRows(
+  sheetName: string,
+  rows: RawRow[],
+  options: { reportingYear?: number | null } = {},
+): Mapped<WorkbookMetricImport> {
+  const out: WorkbookMetricImport[] = [];
+  const seenKeys = new Map<string, number>();
+  let skipped = 0;
+  const skippedReasons: string[] = [];
+  const module = sheetModule(sheetName);
+
+  rows.forEach((row, index) => {
+    const hasAnyValue = Object.values(row).some(
+      (v) => v !== null && v !== undefined && String(v).trim() !== "",
+    );
+    if (!hasAnyValue) {
+      skipped += 1;
+      skippedReasons.push("empty row");
+      return;
+    }
+    const dimensions: Record<string, unknown> = {};
+    const metrics: Record<string, number> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (value === null || value === undefined || String(value).trim() === "") continue;
+      if (isNumericMetric(value)) {
+        const cleaned = String(value).replace(/[%,]/g, "");
+        const n = Number(cleaned);
+        metrics[key] = Number.isFinite(n) ? n : number(value);
+      } else {
+        dimensions[key] = value instanceof Date ? value.toISOString() : value;
+      }
+    }
+    const allValuesBlank = Object.keys(dimensions).length === 0 && Object.keys(metrics).length === 0;
+    if (allValuesBlank) {
+      skipped += 1;
+      skippedReasons.push("no meaningful values");
+      return;
+    }
+    const periodMonth = isoDate(
+      read(row, DATE_COLUMN_ALIASES),
+      options.reportingYear ?? WORKBOOK_REPORTING_YEAR,
+    );
+    const safePeriod = periodMonth && !isUnknownDate(periodMonth) ? periodMonth : null;
+    const yearFromPeriod = safePeriod ? Number(safePeriod.slice(0, 4)) : null;
+
+    const dimKey = Object.entries(dimensions)
+      .map(([k, v]) => `${normKey(k)}=${text(v)}`)
+      .sort()
+      .join("|");
+    const baseKey = dimKey || `row_${index}`;
+    const count = seenKeys.get(baseKey) ?? 0;
+    seenKeys.set(baseKey, count + 1);
+    const rowKey = count === 0 ? baseKey : `${baseKey}#${count + 1}`;
+
+    out.push({
+      sheet_name: sheetName,
+      module,
+      period_month: safePeriod,
+      reporting_year: yearFromPeriod ?? options.reportingYear ?? null,
+      row_key: rowKey.slice(0, 500),
+      dimensions,
+      metrics,
+      source_row: row,
+    });
+  });
+  return { rows: out, skipped, skippedReasons };
 }
 
 /* ---------- pre-flight inspection ---------- */

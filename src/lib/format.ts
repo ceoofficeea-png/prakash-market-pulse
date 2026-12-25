@@ -158,18 +158,14 @@ export const CAMPAIGN_NEXT_STATUS: Record<string, (typeof CAMPAIGN_STATUSES)[num
 export const TASK_STATUSES = ["To Do", "In Progress", "Blocked", "Done"] as const;
 
 /**
- * A task counts as done only when it is Done and not waiting for approval
- * (or rejected). A pending completion request is still open work.
+ * A task counts as done only when it is Done AND its completion was approved.
+ * A pending or rejected completion request is still open work.
  */
 export function isTaskDone(task: {
   status: string;
   approval_status?: string | null | undefined;
 }): boolean {
-  return (
-    task.status === "Done" &&
-    task.approval_status !== "pending" &&
-    task.approval_status !== "rejected"
-  );
+  return task.status === "Done" && task.approval_status === "approved";
 }
 
 export const CHART_COLORS = [

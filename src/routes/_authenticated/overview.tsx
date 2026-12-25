@@ -91,7 +91,7 @@ function Overview() {
         <KpiCard label="Web sessions" value={fmtCompact(sessions)} delta={pctChange(sessions, sessionsPrev)} icon={Globe2} onClick={() => navigate({ to: "/web" })} />
       </KpiGrid>
 
-      <Link to="/ai" className="panel mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 p-3 transition-colors hover:border-primary/40">
+      <Link to="/ai" className="panel mb-4 mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 p-3 transition-colors hover:border-primary/40">
         <span className="flex items-center gap-2 text-sm font-semibold">
           <Bot className="size-4 text-primary" /> Prakash AI Avatar
         </span>

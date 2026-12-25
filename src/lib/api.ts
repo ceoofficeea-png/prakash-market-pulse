@@ -516,6 +516,45 @@ export const useCompetitorActivities = () =>
       ),
   });
 
+export type MonthlyMasterRow = Row<"monthly_master_metrics">;
+export type WorkbookMetricRow = Row<"workbook_metric_rows">;
+
+export const useMonthlyMasterMetrics = () =>
+  useQuery({
+    queryKey: ["monthly_master_metrics"],
+    ...REF,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("monthly_master_metrics")
+          .select("*")
+          .order("month_number", { ascending: true }),
+      ),
+  });
+
+export const useWorkbookMetricRows = (sheetName?: string) =>
+  useQuery({
+    queryKey: ["workbook_metric_rows", sheetName ?? "all"],
+    ...REF,
+    queryFn: async () => {
+      let query = supabase.from("workbook_metric_rows").select("*");
+      if (sheetName) query = query.eq("sheet_name", sheetName);
+      return unwrap(await query.order("id"));
+    },
+  });
+
+export const useSocialAccountDaily = (from?: string, to?: string) =>
+  useQuery({
+    queryKey: ["social_account_daily", from ?? "all", to ?? "all"],
+    ...REF,
+    queryFn: async () => {
+      let query = supabase.from("social_account_daily").select("*");
+      if (from) query = query.gte("date", from);
+      if (to) query = query.lte("date", to);
+      return unwrap(await query.order("date"));
+    },
+  });
+
 export const useTasks = () =>
   useQuery({
     queryKey: ["team_tasks"],

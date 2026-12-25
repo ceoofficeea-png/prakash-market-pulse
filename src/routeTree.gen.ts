@@ -43,7 +43,6 @@ import { Route as AuthenticatedWebLocationsRouteImport } from './routes/_authent
 import { Route as AuthenticatedWebOpportunitiesRouteImport } from './routes/_authenticated/web.opportunities'
 import { Route as AuthenticatedWebOrganicRouteImport } from './routes/_authenticated/web.organic'
 import { Route as AuthenticatedWebReportsRouteImport } from './routes/_authenticated/web.reports'
-import { Route as AuthenticatedWebWorkbookRouteImport } from './routes/_authenticated/web.workbook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -227,12 +226,6 @@ const AuthenticatedWebReportsRoute = AuthenticatedWebReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => AuthenticatedWebRoute,
 } as any)
-const AuthenticatedWebWorkbookRoute =
-  AuthenticatedWebWorkbookRouteImport.update({
-    id: '/workbook',
-    path: '/workbook',
-    getParentRoute: () => AuthenticatedWebRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -260,7 +253,6 @@ export interface FileRoutesByFullPath {
   '/web/opportunities': typeof AuthenticatedWebOpportunitiesRoute
   '/web/organic': typeof AuthenticatedWebOrganicRoute
   '/web/reports': typeof AuthenticatedWebReportsRoute
-  '/web/workbook': typeof AuthenticatedWebWorkbookRoute
   '/campaigns/': typeof AuthenticatedCampaignsIndexRoute
   '/competitors/': typeof AuthenticatedCompetitorsIndexRoute
   '/content/': typeof AuthenticatedContentIndexRoute
@@ -295,7 +287,6 @@ export interface FileRoutesByTo {
   '/web/opportunities': typeof AuthenticatedWebOpportunitiesRoute
   '/web/organic': typeof AuthenticatedWebOrganicRoute
   '/web/reports': typeof AuthenticatedWebReportsRoute
-  '/web/workbook': typeof AuthenticatedWebWorkbookRoute
   '/campaigns': typeof AuthenticatedCampaignsIndexRoute
   '/competitors': typeof AuthenticatedCompetitorsIndexRoute
   '/content': typeof AuthenticatedContentIndexRoute
@@ -333,7 +324,6 @@ export interface FileRoutesById {
   '/_authenticated/web/opportunities': typeof AuthenticatedWebOpportunitiesRoute
   '/_authenticated/web/organic': typeof AuthenticatedWebOrganicRoute
   '/_authenticated/web/reports': typeof AuthenticatedWebReportsRoute
-  '/_authenticated/web/workbook': typeof AuthenticatedWebWorkbookRoute
   '/_authenticated/campaigns/': typeof AuthenticatedCampaignsIndexRoute
   '/_authenticated/competitors/': typeof AuthenticatedCompetitorsIndexRoute
   '/_authenticated/content/': typeof AuthenticatedContentIndexRoute
@@ -371,7 +361,6 @@ export interface FileRouteTypes {
     | '/web/opportunities'
     | '/web/organic'
     | '/web/reports'
-    | '/web/workbook'
     | '/campaigns/'
     | '/competitors/'
     | '/content/'
@@ -406,7 +395,6 @@ export interface FileRouteTypes {
     | '/web/opportunities'
     | '/web/organic'
     | '/web/reports'
-    | '/web/workbook'
     | '/campaigns'
     | '/competitors'
     | '/content'
@@ -443,7 +431,6 @@ export interface FileRouteTypes {
     | '/_authenticated/web/opportunities'
     | '/_authenticated/web/organic'
     | '/_authenticated/web/reports'
-    | '/_authenticated/web/workbook'
     | '/_authenticated/campaigns/'
     | '/_authenticated/competitors/'
     | '/_authenticated/content/'
@@ -701,13 +688,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWebReportsRouteImport
       parentRoute: typeof AuthenticatedWebRoute
     }
-    '/_authenticated/web/workbook': {
-      id: '/_authenticated/web/workbook'
-      path: '/workbook'
-      fullPath: '/web/workbook'
-      preLoaderRoute: typeof AuthenticatedWebWorkbookRouteImport
-      parentRoute: typeof AuthenticatedWebRoute
-    }
   }
 }
 
@@ -719,7 +699,6 @@ interface AuthenticatedWebRouteChildren {
   AuthenticatedWebOpportunitiesRoute: typeof AuthenticatedWebOpportunitiesRoute
   AuthenticatedWebOrganicRoute: typeof AuthenticatedWebOrganicRoute
   AuthenticatedWebReportsRoute: typeof AuthenticatedWebReportsRoute
-  AuthenticatedWebWorkbookRoute: typeof AuthenticatedWebWorkbookRoute
   AuthenticatedWebIndexRoute: typeof AuthenticatedWebIndexRoute
 }
 
@@ -731,7 +710,6 @@ const AuthenticatedWebRouteChildren: AuthenticatedWebRouteChildren = {
   AuthenticatedWebOpportunitiesRoute: AuthenticatedWebOpportunitiesRoute,
   AuthenticatedWebOrganicRoute: AuthenticatedWebOrganicRoute,
   AuthenticatedWebReportsRoute: AuthenticatedWebReportsRoute,
-  AuthenticatedWebWorkbookRoute: AuthenticatedWebWorkbookRoute,
   AuthenticatedWebIndexRoute: AuthenticatedWebIndexRoute,
 }
 

@@ -1,12 +1,15 @@
 /**
- * Outbound URL guard for connector settings that an administrator can type
- * (website URL and telemetry/inquiry feed URL).
+ * Strict outbound URL guard for connector requests.
  *
- * The server must never fetch an arbitrary address supplied by a form. Only
- * the company's own website domains are allowed by default; set
- * CONNECTOR_ALLOWED_HOSTS (comma-separated domains) to add more. Private,
- * loopback and link-local hosts are always refused, and every redirect hop is
- * checked again so a public URL cannot bounce the server to an internal one.
+ * Only the company's own HTTPS website is allowed:
+ *   https://prakashpump.com
+ *   https://*.prakashpump.com
+ *
+ * Every request and every redirect hop is validated with the same shared
+ * function. Environment variables cannot add hosts. HTTP, non-443 ports, IP
+ * literals, localhost, private/link-local ranges, embedded credentials and
+ * lookalike domains are refused. Redirects are handled manually and a redirect
+ * to a different origin is rejected before any request is made.
  */
 
 export class OutboundUrlError extends Error {
@@ -16,28 +19,24 @@ export class OutboundUrlError extends Error {
   }
 }
 
-const DEFAULT_ALLOWED_HOSTS = ["prakashpump.com"];
+const DEFAULT_ALLOWED_HOSTS = ["prakashpump.com"] as const;
 
-function envAllowedHosts(): string[] {
-  const globalScope = globalThis as {
-    process?: { env?: Record<string, string | undefined> };
-  };
-  const raw = globalScope.process?.env?.["CONNECTOR_ALLOWED_HOSTS"] ?? "";
-  return raw
-    .split(",")
-    .map((host) => host.trim().toLowerCase().replace(/^\.+/, "").replace(/\.+$/, ""))
-    .filter((host) => host.length > 0);
-}
-
+/** Only the fixed company allowlist. Environment variables are ignored. */
 export function allowedConnectorHosts(): string[] {
-  return [...new Set([...DEFAULT_ALLOWED_HOSTS, ...envAllowedHosts()])];
+  return [...DEFAULT_ALLOWED_HOSTS];
 }
 
+const IPV4_LITERAL = /^\d{1,3}(\.\d{1,3}){3}$/;
 const PRIVATE_IPV4 =
   /^(0\.|10\.|100\.(6[4-9]|[7-9]\d|1[0-2]\d)\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.0\.0\.|192\.168\.|198\.(1[89])\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/;
 
-function isPrivateHost(host: string): boolean {
+function isIpLiteral(host: string): boolean {
   const bare = host.replace(/^\[|\]$/g, "");
+  return IPV4_LITERAL.test(bare) || bare.includes(":");
+}
+
+function isPrivateHost(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
   if (
     bare === "localhost" ||
     bare === "0.0.0.0" ||
@@ -57,36 +56,55 @@ function isPrivateHost(host: string): boolean {
   return false;
 }
 
-function hostMatchesAllowlist(host: string, allowlist: string[]): boolean {
-  return allowlist.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+/** Exact company domain or one of its subdomains. Lookalikes are rejected. */
+function hostMatchesAllowlist(host: string): boolean {
+  return DEFAULT_ALLOWED_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
 }
 
 /** Validate one outbound URL and return it normalised. */
 export function assertAllowedConnectorUrl(input: string): URL {
-  const trimmed = input.trim();
+  const trimmed = typeof input === "string" ? input.trim() : "";
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw new OutboundUrlError("The URL is not valid.");
+  }
   let url: URL;
   try {
     url = new URL(trimmed);
   } catch {
     throw new OutboundUrlError("The URL is not valid.");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new OutboundUrlError("The URL must start with https:// or http://.");
+  if (url.protocol !== "https:") {
+    throw new OutboundUrlError("The URL must start with https://.");
   }
   if (url.username || url.password) {
     throw new OutboundUrlError("The URL must not contain a username or password.");
   }
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host || isPrivateHost(host)) {
+  // URL normalises an explicit :443 to an empty port. Any other port is refused.
+  if (url.port && url.port !== "443") {
+    throw new OutboundUrlError("The URL must use port 443.");
+  }
+  const rawHost = url.hostname.toLowerCase();
+  if (rawHost.startsWith("[") || rawHost.includes(":")) {
+    throw new OutboundUrlError("IP addresses are not allowed.");
+  }
+  const host = rawHost.replace(/\.+$/, "");
+  if (!host || host === "localhost" || isPrivateHost(host) || isIpLiteral(host)) {
     throw new OutboundUrlError("The URL host is not allowed.");
   }
-  const allowlist = allowedConnectorHosts();
-  if (!hostMatchesAllowlist(host, allowlist)) {
+  if (!hostMatchesAllowlist(host)) {
     throw new OutboundUrlError(
-      `The URL host "${host}" is not allowed. Only these hosts may be contacted: ${allowlist.join(", ")}.`,
+      `The URL host "${host}" is not allowed. Only https://prakashpump.com and its subdomains may be contacted.`,
     );
   }
   return url;
+}
+
+function withoutCredentials(headers: HeadersInit | undefined): Headers {
+  const out = new Headers(headers);
+  out.delete("authorization");
+  out.delete("cookie");
+  out.delete("proxy-authorization");
+  return out;
 }
 
 /** Fetch a URL, validating the start URL and every redirect target. */
@@ -95,7 +113,10 @@ export async function fetchGuarded(
   init: RequestInit = {},
   maxRedirects = 3,
 ): Promise<Response> {
-  let current = assertAllowedConnectorUrl(url).toString();
+  const start = assertAllowedConnectorUrl(url);
+  const allowedOrigin = start.origin;
+  let current = start.toString();
+
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
     const response = await fetch(current, { ...init, redirect: "manual" });
     if (response.status >= 300 && response.status < 400) {
@@ -103,8 +124,22 @@ export async function fetchGuarded(
       if (!location) {
         throw new OutboundUrlError("The remote server returned a redirect without a location.");
       }
-      const next = new URL(location, current).toString();
-      current = assertAllowedConnectorUrl(next).toString();
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(location, current);
+      } catch {
+        throw new OutboundUrlError("The remote server returned an invalid redirect location.");
+      }
+      const next = assertAllowedConnectorUrl(nextUrl.toString());
+      if (next.origin !== allowedOrigin) {
+        // Never forward credentials or the request to another origin.
+        throw new OutboundUrlError("Redirects to a different origin are not allowed.");
+      }
+      // 303 redirects change the method to GET; drop the body and auth header.
+      if (response.status === 303) {
+        init = { ...init, method: "GET", body: null, headers: withoutCredentials(init.headers) };
+      }
+      current = next.toString();
       continue;
     }
     return response;

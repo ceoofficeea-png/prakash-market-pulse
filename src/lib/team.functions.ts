@@ -192,15 +192,11 @@ export const updateMyTask = createServerFn({ method: "POST" })
       if (task.member_id !== mine.id) throw new Error("You can only update tasks assigned to you.");
     }
 
-    // A non-staff member cannot close a task. Sending Done records an approval
-    // request, and the task keeps its current open status until a manager
-    // approves it (decideTaskApproval then writes Done).
+    // A non-manager cannot approve their own task. Sending Done records an
+    // approval request: the task stays In progress with approval_status pending
+    // until an authorized manager or administrator approves it.
     const completionRequest = data.status === "Done" && !isStaff;
-    const storedStatus = completionRequest
-      ? task.status === "Done"
-        ? "In Progress"
-        : task.status
-      : data.status;
+    const storedStatus = completionRequest ? "In Progress" : data.status;
     const approvedDone = data.status === "Done" && !completionRequest;
     const progress = data.status === "Done" ? 100 : data.progressPct;
     const completedAt = approvedDone

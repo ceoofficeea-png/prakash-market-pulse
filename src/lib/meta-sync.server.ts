@@ -378,13 +378,98 @@ async function loadPages(
   }
 }
 
-async function loadPageById(pageId: string, token: string): Promise<DiscoveredPage | null> {
+interface AdAccountNode {
+  id: string;
+  name?: string;
+  account_id?: string;
+  account_status?: number;
+}
+
+export interface DiscoveredAdAccount {
+  id: string;
+  name: string;
+}
+
+/** Discover every ad account the connected token can access. */
+async function loadAdAccounts(
+  token: string,
+): Promise<{ accounts: DiscoveredAdAccount[]; warning: string | null }> {
   try {
-    const node = await graphGet<PageNode>(`/${pageId}`, { fields: PAGE_FIELDS }, token);
-    return toDiscoveredPage(node);
-  } catch {
-    return null;
+    const res = await graphGet<{ data?: AdAccountNode[] }>(
+      "/me/adaccounts",
+      { fields: "id,name,account_id,account_status", limit: 100 },
+      token,
+    );
+    const accounts: DiscoveredAdAccount[] = [];
+    for (const node of res.data ?? []) {
+      const id = normaliseAdAccountId(node.id ?? "");
+      if (!id) continue;
+      accounts.push({ id, name: node.name ?? node.account_id ?? id });
+    }
+    return { accounts, warning: null };
+  } catch (err) {
+    return { accounts: [], warning: describeMetaError(err, "ads_read") };
   }
+}
+
+/**
+ * Pure ownership check: every configured Meta object ID must be one the
+ * connected token actually discovered. Client-supplied IDs are never fetched
+ * directly.
+ */
+export function validateMetaOwnership(
+  input: {
+    pageId?: string | null;
+    instagramAccountId?: string | null;
+    adAccountId?: string | null;
+  },
+  discovered: {
+    pages: { id: string; instagram?: { id: string } | null }[];
+    adAccounts?: { id: string }[];
+    instagram?: { id: string }[];
+  },
+): { ok: true } | { ok: false; error: string } {
+  const pageId = validMetaObjectId(input.pageId);
+  if (input.pageId && !pageId) {
+    return { ok: false, error: "Facebook Page ID must be a numeric Meta Page ID." };
+  }
+  if (pageId && !discovered.pages.some((page) => page.id === pageId)) {
+    return {
+      ok: false,
+      error: `Facebook Page ID ${pageId} is not associated with the connected Meta token.`,
+    };
+  }
+
+  const instagramId = validMetaObjectId(input.instagramAccountId);
+  if (input.instagramAccountId && !instagramId) {
+    return { ok: false, error: "Instagram Account ID must be a numeric Meta ID." };
+  }
+  if (instagramId) {
+    const linked = discovered.pages.some((page) => page.instagram?.id === instagramId);
+    const listed = (discovered.instagram ?? []).some((ig) => ig.id === instagramId);
+    if (!linked && !listed) {
+      return {
+        ok: false,
+        error: `Instagram Account ID ${instagramId} is not associated with a discovered Facebook Page for this token.`,
+      };
+    }
+  }
+
+  if (input.adAccountId) {
+    const adAccountId = normaliseAdAccountId(input.adAccountId);
+    if (!adAccountId) {
+      return { ok: false, error: "Meta Ad Account ID must look like act_1234567890." };
+    }
+    const accounts = discovered.adAccounts ?? [];
+    if (!accounts.some((account) => account.id === adAccountId)) {
+      return {
+        ok: false,
+        error: `Meta Ad Account ID ${adAccountId} is not associated with the connected Meta token.`,
+      };
+    }
+  }
+
+  return { ok: true };
 }
 
 async function probePermission(
@@ -548,13 +633,14 @@ async function replaceAccountDaily(accountId: number, from: string, to: string, 
     .from("social_account_daily")
     .delete()
     .eq("account_id", accountId)
+    .eq("data_source", "api")
     .gte("date", from)
     .lte("date", to);
   if (deleteError) throw new Error(`social_account_daily: ${deleteError.message}`);
 
   const { error } = await supabaseAdmin
     .from("social_account_daily")
-    .insert(rows.map((row) => ({ account_id: accountId, ...row })));
+    .insert(rows.map((row) => ({ account_id: accountId, data_source: "api", ...row })));
   if (error) throw new Error(`social_account_daily: ${error.message}`);
   return rows.length;
 }
@@ -1108,6 +1194,7 @@ async function syncAds(
       .from("channel_daily_metrics")
       .delete()
       .eq("platform", "meta_ads")
+      .eq("data_source", "api")
       .eq("campaign_id", campaignId)
       .gte("date", from)
       .lte("date", to);
@@ -1116,6 +1203,7 @@ async function syncAds(
 
   const { error } = await supabaseAdmin.from("channel_daily_metrics").insert(
     rows.map((row) => ({
+      data_source: "api",
       date: row.date,
       campaign_id: row.campaignId,
       country_code: row.countryCode,
@@ -1383,7 +1471,7 @@ export async function testMetaConnectionInternal(input: MetaTestInput): Promise<
   const { from, to } = syncWindow();
   const warnings: string[] = [];
 
-  // 2. Pages and connected Instagram Business profiles.
+  // 2. Pages and connected Instagram Business profiles, discovered from the token.
   const { pages, warning } = await loadPages(token);
   if (warning) warnings.push(warning);
 
@@ -1404,51 +1492,35 @@ export async function testMetaConnectionInternal(input: MetaTestInput): Promise<
     };
   }
 
-  let pageList = pages;
+  const pageList = pages;
   const explicitPageId = validMetaObjectId(rawPageId) ?? validMetaObjectId(saved?.page_id);
-  if (explicitPageId && !pages.some((page) => page.id === explicitPageId)) {
-    const single = await loadPageById(explicitPageId, token);
-    if (single) pageList = [single, ...pages];
-    else warnings.push(`Page ${explicitPageId} could not be read with this token.`);
-  }
-
   const explicitInstagramId =
     validMetaObjectId(rawInstagramId) ?? validMetaObjectId(saved?.instagram_account_id);
   const instagram: { id: string; username: string | null; followers: number }[] = [];
   for (const page of pageList) {
     if (page.instagram) instagram.push(page.instagram);
   }
-  if (explicitInstagramId && !instagram.some((ig) => ig.id === explicitInstagramId)) {
-    try {
-      const node = await graphGet<{ id: string; username?: string; followers_count?: number }>(
-        `/${explicitInstagramId}`,
-        { fields: "username,followers_count" },
-        token,
-      );
-      instagram.push({
-        id: node.id,
-        username: node.username ?? null,
-        followers: Number(node.followers_count ?? 0),
-      });
-    } catch (err) {
-      warnings.push(describeMetaError(err, "instagram_basic"));
-    }
+
+  // 3. Ad accounts discovered from the token (ads_read).
+  const discoveredAds = await loadAdAccounts(token);
+  if (discoveredAds.warning && discoveredAds.accounts.length === 0) {
+    warnings.push(discoveredAds.warning);
   }
 
-  // 3. Ad account access (ads_read).
-  let adAccount: { id: string; name: string } | null = null;
-  let adAccountError: string | null = null;
-  try {
-    const node = await graphGet<{ id: string; name?: string; account_id?: string }>(
-      `/${adAccountId}`,
-      { fields: "id,name,account_id,account_status" },
-      token,
-    );
-    adAccount = { id: node.id, name: node.name ?? node.account_id ?? node.id };
-  } catch (err) {
-    adAccountError = describeMetaError(err, "ads_read");
-    warnings.push(adAccountError);
+  // Every saved or supplied ID must belong to the token's discovered accounts.
+  const ownership = validateMetaOwnership(
+    { pageId: explicitPageId, instagramAccountId: explicitInstagramId, adAccountId },
+    { pages: pageList, instagram, adAccounts: discoveredAds.accounts },
+  );
+  if (!ownership.ok) {
+    return { ok: false, error: ownership.error, saved: false };
   }
+
+  const adAccount: { id: string; name: string } | null =
+    discoveredAds.accounts.find((account) => account.id === adAccountId) ?? null;
+  const adAccountError: string | null = adAccount
+    ? null
+    : `Meta Ad Account ID ${adAccountId} is not associated with the connected Meta token.`;
 
   // 4. Behavioural probes: each permission is confirmed by the call it enables.
   const primaryPage = pageList[0];
@@ -1602,10 +1674,11 @@ export async function syncMetaDataInternal(): Promise<MetaSyncSummary> {
   const { pages, warning } = await loadPages(credential.accessToken);
   if (warning) warnings.push(warning);
 
-  let pageList = pages;
+  const pageList = pages;
   if (credential.pageId && !pages.some((page) => page.id === credential.pageId)) {
-    const single = await loadPageById(credential.pageId, credential.accessToken);
-    if (single) pageList = [single, ...pages];
+    warnings.push(
+      `Saved Facebook Page ID ${credential.pageId} is not associated with the connected Meta token and was ignored.`,
+    );
   }
 
   const explicitPage = credential.pageId
@@ -1632,12 +1705,9 @@ export async function syncMetaDataInternal(): Promise<MetaSyncSummary> {
     });
   }
   if (credential.instagramAccountId && !accounts.has(credential.instagramAccountId)) {
-    const owner = pageList.find((candidate) => candidate.id === credential.pageId) ?? pageList[0];
-    accounts.set(credential.instagramAccountId, {
-      instagram: { id: credential.instagramAccountId, username: null, followers: 0 },
-      pageToken: owner?.pageToken ?? null,
-      pageName: owner?.name ?? "the configured Page",
-    });
+    warnings.push(
+      `Saved Instagram Account ID ${credential.instagramAccountId} is not linked to a discovered Facebook Page for this token and was ignored.`,
+    );
   }
 
   let posts = 0;
@@ -1682,18 +1752,33 @@ export async function syncMetaDataInternal(): Promise<MetaSyncSummary> {
     dailyRows += result.daily;
   }
 
-  const adRows = await syncAds(
-    credential,
-    campaigns,
-    countryCodes,
-    defaultCountry,
-    from,
-    to,
-    warnings,
-  ).catch((err: unknown) => {
-    warnings.push(`Meta Ads: ${err instanceof Error ? err.message : "sync failed"}`);
-    return 0;
-  });
+  // Validate the saved ad account against the accounts the token can reach.
+  let adRows = 0;
+  if (credential.adAccountId) {
+    const discoveredAds = await loadAdAccounts(credential.accessToken);
+    if (discoveredAds.warning) warnings.push(discoveredAds.warning);
+    const owned = discoveredAds.accounts.some((account) => account.id === credential.adAccountId);
+    if (!owned) {
+      warnings.push(
+        `Saved Meta Ad Account ID ${credential.adAccountId} is not associated with the connected Meta token; ads sync was skipped.`,
+      );
+    } else {
+      adRows = await syncAds(
+        credential,
+        campaigns,
+        countryCodes,
+        defaultCountry,
+        from,
+        to,
+        warnings,
+      ).catch((err: unknown) => {
+        warnings.push(`Meta Ads: ${err instanceof Error ? err.message : "sync failed"}`);
+        return 0;
+      });
+    }
+  } else {
+    warnings.push("No Meta Ad Account ID saved, so Meta Ads performance was skipped.");
+  }
 
   const leads = await syncLeads(
     page,

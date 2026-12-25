@@ -383,6 +383,45 @@ export function ExcelImportPanel() {
               ))}
             </tbody>
           </table>
+          {result.summary && result.summary.length > 0 && (
+            <div className="mt-4 overflow-auto rounded-md border border-border/60">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border text-left text-muted-foreground">
+                    <th className="px-3 py-2">Sheet Name</th>
+                    <th className="px-3 py-2 text-right">Imported</th>
+                    <th className="px-3 py-2 text-right">Updated</th>
+                    <th className="px-3 py-2 text-right">Skipped</th>
+                    <th className="px-3 py-2">Exact Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.summary.map((row) => (
+                    <tr key={row.sheet} className="border-b border-border/60 last:border-0">
+                      <td className="px-3 py-1.5 text-foreground">{row.sheet}</td>
+                      <td className="num px-3 py-1.5 text-right">{row.imported}</td>
+                      <td className="num px-3 py-1.5 text-right">{row.updated}</td>
+                      <td className="num px-3 py-1.5 text-right text-muted-foreground">
+                        {row.skipped}
+                      </td>
+                      <td className="px-3 py-1.5 text-muted-foreground">{row.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {result.totals && (
+            <div className="mt-3 grid gap-1 rounded-md border border-border/60 p-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              <div>Total records imported: <span className="num font-medium">{result.totals.imported}</span></div>
+              <div>Total records updated: <span className="num font-medium">{result.totals.updated}</span></div>
+              <div>Total records skipped: <span className="num font-medium">{result.totals.skipped}</span></div>
+              <div>Facebook followers imported: <span className="num font-medium">{result.totals.facebookFollowers}</span></div>
+              <div>Instagram followers imported: <span className="num font-medium">{result.totals.instagramFollowers}</span></div>
+              <div>Total follower growth: <span className="num font-medium">{result.totals.totalFollowerGrowth}</span></div>
+              <div>AED spend ingested: <span className="num font-medium">{result.totals.aedSpendIngested.toLocaleString("en-AE")}</span></div>
+            </div>
+          )}
           {result.warnings.length > 0 && (
             <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
               {result.warnings.map((w) => (

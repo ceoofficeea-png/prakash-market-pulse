@@ -5,9 +5,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database, Json } from "@/integrations/supabase/types";
 import {
-  aggregateDate,
   campaignCodeForName,
   classifySheet,
+  detectReportingEndDate,
+  detectReportingYear,
+  isCampaignMetricSheet,
+  isSocialContentSheet,
+  isUnknownDate,
   mapBusinessProfileRows,
   mapCampaignRows,
   mapChannelRows,
@@ -16,9 +20,7 @@ import {
   mapExpenseRows,
   mapLeadRows,
   mapLinkedInMonthlyRows,
-  mapWhatsAppCampaignLeads,
-  inferCsvSheetName,
-  isMonthlyMasterSheet,
+  mapMonthlyMasterRows,
   mapSeoAppearanceRows,
   mapSeoCountryRows,
   mapSeoDailyRows,
@@ -29,15 +31,21 @@ import {
   mapSocialRows,
   mapWebPageRows,
   mapWebRows,
+  mapWorkbookMetricRows,
+  inferCsvSheetName,
+  isMonthlyMasterSheet,
   isExpenseSheet,
   normalizeWorkbookRow,
   seoSheetKind,
   workbookMeta,
   type ImportCounts,
   type ImportResult,
+  type ImportSummaryRow,
+  type MonthlyMasterImport,
   type RawSheet,
+  type WorkbookMetricImport,
 } from "@/lib/excel-import";
-import { upsertSocialAccount, upsertWebPages } from "@/lib/connectors/write.server";
+import { upsertWebPages } from "@/lib/connectors/write.server";
 
 type Client = SupabaseClient<Database>;
 const BATCH = 500;
@@ -67,6 +75,8 @@ export async function importMarketingWorkbook(
   const admin = supabaseAdmin as Client;
 
   // Map every sheet once with the same rules the browser inspector used.
+  const reportingYear = detectReportingYear(sheets);
+  const reportingEndDate = detectReportingEndDate(sheets, reportingYear);
   const campaignRows = [];
   const channelRows = [];
   const socialRows = [];
@@ -81,6 +91,15 @@ export async function importMarketingWorkbook(
   const seoMetrics: ReturnType<typeof mapSeoPageRows>["rows"] = [];
   const expenseRows: ReturnType<typeof mapExpenseRows>["rows"] = [];
   const expenseMonthlyRows: ReturnType<typeof mapExpenseMonthlyRows>["rows"] = [];
+  const monthlyMasterRows: MonthlyMasterImport[] = [];
+  const workbookMetricRows: WorkbookMetricImport[] = [];
+  const sheetSkipReasons = new Map<string, string[]>();
+  const addSkipReason = (sheet: string, reason: string) => {
+    const list = sheetSkipReasons.get(sheet) ?? [];
+    list.push(reason);
+    sheetSkipReasons.set(sheet, list);
+  };
+  let monthlyMasterSkipped = 0;
   const workbookRows: {
     sheet_name: string;
     provider: string;
@@ -103,6 +122,8 @@ export async function importMarketingWorkbook(
     competitors: 0,
     business_profiles: 0,
     workbook_rows: 0,
+    monthly_master_metrics: 0,
+    workbook_metric_rows: 0,
   };
   const warnings: string[] = [];
   const sheetSummary: { sheet: string; category: string; rows: number; provider: string }[] = [];
@@ -141,45 +162,55 @@ export async function importMarketingWorkbook(
       provider: meta.provider,
     });
 
+    // Every sheet keeps a structured row with all dimensions and metrics.
+    const wm = mapWorkbookMetricRows(sheetName, sheet.rows, { reportingYear });
+    workbookMetricRows.push(...wm.rows);
+    for (const reason of wm.skippedReasons ?? []) addSkipReason(sheet.name, reason);
+
     if (category === "campaigns") {
-      const campaigns = mapCampaignRows(sheet.rows, sheetName);
-      const channels = mapChannelRows(sheet.rows, sheetName);
-      campaignRows.push(...campaigns.rows);
-      channelRows.push(...channels.rows);
-      skipped.campaigns += campaigns.skipped;
-      skipped.channel_daily_metrics += channels.skipped;
+      // Dimension sheets (ad types, asset groups, gender, age, objectives) are
+      // kept in workbook_metric_rows only; they are not forced into campaigns.
+      if (isCampaignMetricSheet(sheetName)) {
+        const campaigns = mapCampaignRows(sheet.rows, sheetName, reportingYear ?? 2026);
+        const channels = mapChannelRows(sheet.rows, sheetName, reportingYear ?? 2026);
+        campaignRows.push(...campaigns.rows);
+        channelRows.push(...channels.rows);
+        skipped.campaigns += campaigns.skipped;
+        skipped.channel_daily_metrics += channels.skipped;
+      }
     } else if (category === "social") {
-      const mapped = mapSocialRows(sheet.rows, sheetName);
-      socialRows.push(...mapped.rows);
-      skipped.social_posts += mapped.skipped;
+      if (isSocialContentSheet(sheetName)) {
+        const mapped = mapSocialRows(sheet.rows, sheetName, reportingYear ?? 2026);
+        socialRows.push(...mapped.rows);
+        skipped.social_posts += mapped.skipped;
+      }
       if (/^linkedin monthly$/i.test(sheetName.trim())) {
-        const monthly = mapLinkedInMonthlyRows(sheet.rows);
+        const monthly = mapLinkedInMonthlyRows(sheet.rows, reportingYear ?? 2026);
         socialMonthlyRows.push(...monthly.rows);
+        skipped.social_posts += monthly.skipped;
       }
     } else if (category === "web") {
-      const mapped = mapWebRows(sheet.rows, sheetName);
+      const mapped = mapWebRows(sheet.rows, sheetName, reportingYear ?? 2026);
       webRows.push(...mapped.rows);
       skipped.web_daily_metrics += mapped.skipped;
-      if (/landing/i.test(sheetName)) {
+      if (/landing|pages/i.test(sheetName)) {
         const pages = mapWebPageRows(sheet.rows);
         webPageRows.push(...pages.rows);
         skipped.web_pages += pages.skipped;
       }
     } else if (category === "leads") {
-      const mapped = mapLeadRows(sheet.rows);
-      leadRows.push(...mapped.rows);
-      skipped.leads += mapped.skipped;
       if (/business\s*profile/i.test(sheetName)) {
         const profiles = mapBusinessProfileRows(sheet.rows);
         businessProfileRows.push(...profiles.rows);
         skipped.business_profiles += profiles.skipped;
       }
       if (/whatsapp\s*campaign/i.test(sheetName)) {
-        const campaigns = mapCampaignRows(sheet.rows, sheetName);
-        campaignRows.push(...campaigns.rows);
-        skipped.campaigns += campaigns.skipped;
-        const waLeads = mapWhatsAppCampaignLeads(sheet.rows);
-        leadRows.push(...waLeads.rows);
+        // Delivery metrics stay in workbook_metric_rows; they are not CRM leads.
+        addSkipReason(sheet.name, "WhatsApp delivery metrics stored as campaign metrics, not CRM leads");
+      } else if (!/business\s*profile/i.test(sheetName)) {
+        const mapped = mapLeadRows(sheet.rows);
+        leadRows.push(...mapped.rows);
+        skipped.leads += mapped.skipped;
       }
     } else if (category === "keywords") {
       const kind = seoSheetKind(sheetName);
@@ -218,9 +249,11 @@ export async function importMarketingWorkbook(
         skipped.expenses += mapped.skipped;
       }
       if (isMonthlyMasterSheet(sheetName)) {
-        const mapped = mapExpenseMonthlyRows(sheet.rows);
-        expenseMonthlyRows.push(...mapped.rows);
-        skipped.expense_monthly += mapped.skipped;
+        const mapped = mapMonthlyMasterRows(sheet.rows, { reportingYear });
+        monthlyMasterRows.push(...mapped.rows);
+        monthlyMasterSkipped = mapped.skipped;
+        skipped.monthly_master_metrics += mapped.skipped;
+        for (const reason of mapped.skippedReasons ?? []) addSkipReason(sheet.name, reason);
       }
     } else if (category === "competitors") {
       const mapped = mapCompetitorRows(sheet.rows);
@@ -295,7 +328,109 @@ export async function importMarketingWorkbook(
     competitors: 0,
     business_profiles: 0,
     workbook_rows: workbookRows.length,
+    monthly_master_metrics: 0,
+    workbook_metric_rows: 0,
   };
+  const summaryRows: ImportSummaryRow[] = [];
+  const metricBySheet = new Map<string, WorkbookMetricImport[]>();
+  for (const row of workbookMetricRows) {
+    const list = metricBySheet.get(row.sheet_name) ?? [];
+    list.push(row);
+    metricBySheet.set(row.sheet_name, list);
+  }
+  for (const [sheetName, rows] of metricBySheet) {
+    const existingRes = await admin
+      .from("workbook_metric_rows")
+      .select("row_key")
+      .eq("sheet_name", sheetName)
+      .eq("data_source", "excel");
+    const existingKeys = new Set((existingRes.data ?? []).map((r) => String(r.row_key ?? "")));
+    let imported = 0;
+    let updated = 0;
+    const rowsToWrite = rows.map((row) => {
+      if (existingKeys.has(row.row_key)) updated += 1;
+      else imported += 1;
+      return {
+        sheet_name: row.sheet_name,
+        module: row.module,
+        period_month: row.period_month,
+        reporting_year: row.reporting_year,
+        row_key: row.row_key,
+        dimensions: row.dimensions as Json,
+        metrics: row.metrics as Json,
+        source_row: row.source_row as Json,
+        data_source: "excel",
+        import_id: importId,
+        imported_at: new Date().toISOString(),
+      };
+    });
+    for (const part of chunk(rowsToWrite)) {
+      const { error } = await admin
+        .from("workbook_metric_rows")
+        .upsert(part, { onConflict: "sheet_name,row_key,data_source" });
+      if (error) throw new Error(`workbook_metric_rows: ${error.message}`);
+    }
+    counts.workbook_metric_rows += rowsToWrite.length;
+    const reasons = sheetSkipReasons.get(sheetName) ?? [];
+    summaryRows.push({
+      sheet: sheetName,
+      imported,
+      updated,
+      skipped: reasons.length,
+      reason: reasons.length
+        ? [...new Set(reasons)].join("; ").slice(0, 500)
+        : rowsToWrite.length
+          ? "All rows imported"
+          : "No data rows",
+    });
+  }
+
+  // Monthly master: all 27 fields, idempotent (replace own Excel rows only).
+  if (monthlyMasterRows.length > 0) {
+    const unique = new Map<string, MonthlyMasterImport>();
+    for (const row of monthlyMasterRows) {
+      unique.set(`${row.reporting_year ?? 0}-${row.month_number}`, row);
+    }
+    await admin.from("monthly_master_metrics").delete().eq("data_source", "excel");
+    const rowsToWrite = [...unique.values()].map((row) => ({
+      ...row,
+      data_source: "excel",
+      imported_at: new Date().toISOString(),
+    }));
+    for (const part of chunk(rowsToWrite)) {
+      const { error } = await admin.from("monthly_master_metrics").insert(part);
+      if (error) throw new Error(`monthly_master_metrics: ${error.message}`);
+    }
+    counts.monthly_master_metrics = rowsToWrite.length;
+    // Mirror spend figures into expense_monthly for month/quarter views.
+    for (const row of rowsToWrite) {
+      if (!row.month) continue;
+      expenseMonthlyRows.push({
+        month: row.month,
+        google_ads_aed: row.google_spend_aed,
+        meta_ads_aed: row.meta_spend_aed,
+        boost_aed: row.boost_aed,
+        paid_spend_aed:
+          row.paid_spend_aed ||
+          Math.round((row.google_spend_aed + row.meta_spend_aed + row.boost_aed) * 100) / 100,
+        total_publications: row.total_publications,
+      });
+    }
+  }
+  for (const s of sheetSummary) {
+    if (!metricBySheet.has(s.sheet)) {
+      summaryRows.push({
+        sheet: s.sheet,
+        imported: 0,
+        updated: 0,
+        skipped: sheetSkipReasons.get(s.sheet)?.length ?? 0,
+        reason: (sheetSkipReasons.get(s.sheet) ?? []).join("; ").slice(0, 500) || "No data rows",
+      });
+    }
+  }
+  summaryRows.sort(
+    (a, b) => sheetSummary.findIndex((s) => s.sheet === a.sheet) - sheetSummary.findIndex((s) => s.sheet === b.sheet),
+  );
 
   // Campaigns upsert on their unique code, so a re-import updates them.
   const uniqueCampaigns = new Map<string, (typeof campaignRows)[number]>();
@@ -314,6 +449,13 @@ export async function importMarketingWorkbook(
 
   const validChannels = [];
   for (const row of channelRows) {
+    if (isUnknownDate(row.date)) {
+      skipped.channel_daily_metrics += 1;
+      warnings.push(
+        `${row.platform} aggregate row for ${row.campaign_code} has no report date; kept in workbook metrics only.`,
+      );
+      continue;
+    }
     const rawKey = row.campaign_code.toUpperCase();
     const campaignId =
       campaignIdByCode.get(rawKey) ?? campaignIdByCode.get(campaignCodeForName(row.campaign_code));
@@ -365,8 +507,15 @@ export async function importMarketingWorkbook(
   const selfFollowers =
     competitorRows.find((r) => /prakash\s*pump/i.test(r.name))?.followers ?? 0;
 
+  let facebookFollowersImported = 0;
+  let instagramFollowersImported = 0;
   const validSocial = [];
   for (const row of socialRows) {
+    if (isUnknownDate(row.published_at)) {
+      skipped.social_posts += 1;
+      warnings.push(`${row.platform} post "${row.content.slice(0, 60)}" has no publish date; kept in workbook metrics only.`);
+      continue;
+    }
     const accountId = await ensureSocialAccount(row.platform);
     const country =
       row.country_code && countryCodes.has(row.country_code) ? row.country_code : null;
@@ -482,6 +631,31 @@ export async function importMarketingWorkbook(
       });
     }
   }
+  // Monthly master follower growth -> social_account_daily.new_followers.
+  // Only real month rows are used; the YTD total row was skipped above.
+  if (monthlyMasterRows.length > 0) {
+    const fbAccount = await ensureSocialAccount("facebook");
+    const igAccount = await ensureSocialAccount("instagram");
+    for (const row of monthlyMasterRows) {
+      if (row.fb_follows > 0) {
+        if (row.month) {
+          addDaily(fbAccount, "facebook", row.month, { new_followers: row.fb_follows });
+          facebookFollowersImported += row.fb_follows;
+        } else {
+          warnings.push(`Facebook followers for ${row.month_name} were not dated because no reporting year could be established.`);
+        }
+      }
+      if (row.ig_follows > 0) {
+        if (row.month) {
+          addDaily(igAccount, "instagram", row.month, { new_followers: row.ig_follows });
+          instagramFollowersImported += row.ig_follows;
+        } else {
+          warnings.push(`Instagram followers for ${row.month_name} were not dated because no reporting year could be established.`);
+        }
+      }
+    }
+  }
+
   const dailyRows = Array.from(dailyMap.values()).map(({ platform: _platform, ...row }) => ({
     ...row,
     data_source: "excel",
@@ -491,13 +665,13 @@ export async function importMarketingWorkbook(
     for (const part of chunk(dailyRows)) {
       const { error } = await admin
         .from("social_account_daily")
-        .upsert(part, { onConflict: "account_id,date" });
+        .upsert(part, { onConflict: "account_id,date,data_source" });
       if (error) throw new Error(`social_account_daily: ${error.message}`);
     }
   }
 
   const validWeb = webRows
-    .filter((row) => countryCodes.has(row.country_code.toUpperCase()))
+    .filter((row) => !isUnknownDate(row.date) && countryCodes.has(row.country_code.toUpperCase()))
     .map((row) => ({
       ...row,
       country_code: row.country_code.toUpperCase(),
@@ -569,12 +743,22 @@ export async function importMarketingWorkbook(
     skipped.leads += leadRows.length - validLeads.length;
   }
 
-  // LinkedIn competitors -> competitors + competitor_monthly.
+  // LinkedIn competitors -> competitors + competitor_monthly. Reactions and
+  // post counts are kept in workbook_metric_rows, not forced into web_visits or
+  // new_products. The month comes from the workbook period, never today.
   if (competitorRows.length > 0) {
     const { data: existingComps } = await admin.from("competitors").select("id, name");
     const idByName = new Map<string, number>();
     for (const c of existingComps ?? []) idByName.set(String(c.name).toLowerCase(), Number(c.id));
-    const monthStart = new Date().toISOString().slice(0, 7) + "-01";
+    const latestMonthly = monthlyMasterRows
+      .map((r) => r.month)
+      .filter((m): m is string => Boolean(m))
+      .sort()
+      .at(-1);
+    const monthStart =
+      latestMonthly ??
+      (reportingEndDate ? `${reportingEndDate.slice(0, 7)}-01` : null) ??
+      (reportingYear ? `${reportingYear}-01-01` : "1970-01-01");
     const monthlyRows: {
       competitor_id: number;
       month: string;
@@ -614,9 +798,9 @@ export async function importMarketingWorkbook(
         share_of_voice: 0,
         est_ad_spend: 0,
         social_followers: row.followers,
-        web_visits: row.reactions,
+        web_visits: 0,
         price_index: 100,
-        new_products: row.posts,
+        new_products: 0,
       });
     }
     const competitorIds = [...new Set(monthlyRows.map((r) => r.competitor_id))];
@@ -632,44 +816,15 @@ export async function importMarketingWorkbook(
     counts.competitors = competitorRows.length;
   }
 
-  // Business profiles -> social_accounts + social_account_daily.
+  // Business profiles have no date in the workbook. Their metrics are kept in
+  // workbook_metric_rows (module social); no fabricated daily row is written.
   if (businessProfileRows.length > 0) {
-    const date = aggregateDate();
-    let written = 0;
-    for (const row of businessProfileRows) {
-      const handle = `@bp_${row.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24)}`;
-      const accountId = await upsertSocialAccount({
-        platform: "google_business_profile",
-        name: row.name,
-        handle,
-        followers: 0,
-        countryCode: "AE",
-      });
-      const impressions =
-        row.profile_views + row.search_views + row.maps_views;
-      const engagements = row.calls + row.directions + row.website_clicks;
-      await admin
-        .from("social_account_daily")
-        .delete()
-        .eq("account_id", accountId)
-        .eq("date", date)
-        .eq("data_source", "excel");
-      await admin.from("social_account_daily").insert({
-        account_id: accountId,
-        date,
-        followers: 0,
-        new_followers: 0,
-        impressions,
-        engagements,
-        data_source: "excel",
-      });
-      written += 1;
-    }
-    counts.business_profiles = written;
+    counts.business_profiles = businessProfileRows.length;
   }
 
   // SEO queries -> seo_keywords + history; SEO Chart -> seo_search_daily.
-  const today = new Date().toISOString().slice(0, 10);
+  // Use the workbook reporting end date when available; never today's date.
+  const reportingDate = reportingEndDate ?? (reportingYear ? `${reportingYear}-01-01` : null);
   if (seoQueries.length > 0) {
     await admin.from("seo_keyword_history").delete().eq("data_source", "excel");
     await admin.from("seo_keywords").delete().eq("data_source", "excel");
@@ -689,7 +844,7 @@ export async function importMarketingWorkbook(
           device: "desktop",
           language: "en",
           data_source: "excel",
-          checked_at: today,
+          ...(reportingDate ? { checked_at: reportingDate } : {}),
         })),
       );
       if (error) throw new Error(`seo_keywords: ${error.message}`);
@@ -717,7 +872,7 @@ export async function importMarketingWorkbook(
           impressions: row.impressions,
           url: row.url,
           data_source: "excel",
-          checked_at: today,
+          ...(reportingDate ? { checked_at: reportingDate } : {}),
         };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
@@ -954,5 +1109,30 @@ export async function importMarketingWorkbook(
   }
   counts.insights = insightRows.length;
 
-  return { counts, skipped, warnings };
+  const totalImported = summaryRows.reduce((s, r) => s + r.imported, 0);
+  const totalUpdated = summaryRows.reduce((s, r) => s + r.updated, 0);
+  const totalSkipped = summaryRows.reduce((s, r) => s + r.skipped, 0);
+  const aedSpendIngested = monthlyMasterRows.reduce(
+    (s, r) =>
+      s +
+      (r.google_spend_aed + r.meta_spend_aed + r.boost_aed),
+    0,
+  );
+
+  return {
+    counts,
+    skipped,
+    warnings,
+    summary: summaryRows,
+    totals: {
+      imported: totalImported,
+      updated: totalUpdated,
+      skipped: totalSkipped,
+      facebookFollowers: facebookFollowersImported,
+      instagramFollowers: instagramFollowersImported,
+      totalFollowerGrowth: facebookFollowersImported + instagramFollowersImported,
+      aedSpendIngested: Math.round(aedSpendIngested * 100) / 100,
+    },
+    reportingYear,
+  };
 }
