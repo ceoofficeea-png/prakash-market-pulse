@@ -7,6 +7,7 @@ import { ALL_MODULE_IDS } from "@/lib/permissions";
 import {
   createLoginUser,
   deleteUserAccount,
+  isSuperuserUser,
   requireRole,
   setUserActive,
   setUserDetails,
@@ -83,6 +84,21 @@ const detailsInput = z.object({
   accountStatus: z.enum(["Active", "Pending", "Disabled"]),
 });
 
+/**
+ * Only superusers may see or change another superuser account. Refuse an admin
+ * request that targets a superuser before any write runs.
+ */
+async function assertNotSuperuserTarget(
+  callerId: string,
+  targetId: string,
+  action: string,
+): Promise<void> {
+  if (await isSuperuserUser(callerId)) return;
+  if (await isSuperuserUser(targetId)) {
+    throw new Error(`Only superusers can ${action} a superuser account.`);
+  }
+}
+
 /** Admin-only: create a confirmed sign-in account with a role and module access. */
 export const createTeamUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -94,6 +110,13 @@ export const createTeamUser = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can create users.",
     );
+
+    if (data.role === "superuser") {
+      const callerIsSuperuser = await isSuperuserUser(context.userId);
+      if (!callerIsSuperuser) {
+        throw new Error("Only superusers can assign the Superuser role.");
+      }
+    }
 
     const created = await createLoginUser({
       username: data.username,
@@ -118,6 +141,15 @@ export const updateTeamUserRole = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can change roles.",
     );
+
+    const targetIsSuperuser = await isSuperuserUser(data.userId);
+    if (data.role === "superuser" || targetIsSuperuser) {
+      const callerIsSuperuser = await isSuperuserUser(context.userId);
+      if (!callerIsSuperuser) {
+        throw new Error("Only superusers can change a superuser's role.");
+      }
+    }
+
     await setUserRole(data.userId, data.role);
     return { userId: data.userId, role: data.role };
   });
@@ -133,6 +165,7 @@ export const updateTeamUserModules = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can change module access.",
     );
+    await assertNotSuperuserTarget(context.userId, data.userId, "change module access for");
     await setUserModules(data.userId, data.modules, data.canUploadExcel);
     return {
       userId: data.userId,
@@ -152,6 +185,7 @@ export const terminateUserSession = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can end sessions.",
     );
+    await assertNotSuperuserTarget(context.userId, data.userId, "end a session for");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.rpc("admin_terminate_user_session", {
       _target_user_id: data.userId,
@@ -175,6 +209,7 @@ export const updateTeamUserPassword = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can reset passwords.",
     );
+    await assertNotSuperuserTarget(context.userId, data.userId, "reset the password of");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.auth.admin.updateUserById(data.userId, {
@@ -196,6 +231,7 @@ export const updateTeamUserProfile = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can edit employee records.",
     );
+    await assertNotSuperuserTarget(context.userId, data.userId, "edit");
     await setUserDetails(data);
     return { userId: data.userId, accountStatus: data.accountStatus };
   });
@@ -211,6 +247,7 @@ export const setTeamUserActive = createServerFn({ method: "POST" })
       ["admin"],
       "Only administrators can change account status.",
     );
+    await assertNotSuperuserTarget(context.userId, data.userId, "change the status of");
     if (!data.active && data.userId === context.userId) {
       throw new Error("You cannot deactivate your own account.");
     }
@@ -265,6 +302,7 @@ export const listUserAccess = createServerFn({ method: "GET" })
     ]);
     if (usersResult.error) throw new Error(usersResult.error.message);
     const superuserIds = new Set(superuserResult.data ?? []);
+    const callerIsSuperuser = await isSuperuserUser(context.userId);
     // Session and access tables are optional on older databases: treat a read
     // error as "no active session / no upload right" instead of failing the list.
     const sessions = new Map(
@@ -277,7 +315,17 @@ export const listUserAccess = createServerFn({ method: "GET" })
       (accessResult.data ?? []).map((a) => [a.user_id, a.can_upload_excel === true]),
     );
 
-    return usersResult.data.users.map((u) => ({
+    const visibleUsers = callerIsSuperuser
+      ? usersResult.data.users
+      : usersResult.data.users.filter((u) => {
+          const isSuperuser =
+            superuserIds.has(u.id) ||
+            u.app_metadata?.["is_superuser"] === true ||
+            u.app_metadata?.["superuser"] === true;
+          return !isSuperuser;
+        });
+
+    return visibleUsers.map((u) => ({
       id: u.id,
       email: u.email ?? "",
       lastSignInAt: u.last_sign_in_at ?? null,

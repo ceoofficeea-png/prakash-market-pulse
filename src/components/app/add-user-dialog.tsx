@@ -28,6 +28,7 @@ import {
 import { createTeamUser } from "@/lib/admin-users.functions";
 import { formatFormError, validateNewUser, type NewUserFieldErrors } from "@/lib/form-errors";
 import { GRANTABLE_MODULE_IDS, ROLES, type AppRole, type ModuleId } from "@/lib/permissions";
+import { useCurrentUser } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const EMPTY_FORM = {
@@ -49,6 +50,9 @@ function FieldError({ id, message }: { id: string; message?: string | undefined 
 
 export function AddUserDialog() {
   const qc = useQueryClient();
+  const me = useCurrentUser();
+  const isSuperuser = me.data?.isSuperuser === true;
+  const availableRoles = isSuperuser ? ROLES : ROLES.filter((r) => r.id !== "superuser");
   const create = useServerFn(createTeamUser);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -223,7 +227,7 @@ export function AddUserDialog() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ROLES.map((r) => (
+                {availableRoles.map((r) => (
                   <SelectItem key={r.id} value={r.id}>
                     {r.label} — {r.description}
                   </SelectItem>

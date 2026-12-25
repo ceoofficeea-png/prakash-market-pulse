@@ -304,6 +304,8 @@ function AdminPage() {
   const [statusFilter, setStatusFilter] = useState("all");
 
   const allUsers = users.data ?? [];
+  const visibleUsers = isSuperuser ? allUsers : allUsers.filter((u) => !u.isSuperuser);
+  const availableRoles = isSuperuser ? ROLES : ROLES.filter((r) => r.id !== "superuser");
   const departments = useMemo(
     () =>
       Array.from(
@@ -313,13 +315,13 @@ function AdminPage() {
   );
   const filteredUsers = useMemo(
     () =>
-      allUsers.filter((u) => {
+      visibleUsers.filter((u) => {
         if (deptFilter !== "all" && (u.department ?? "") !== deptFilter) return false;
         if (roleFilter !== "all" && u.role !== roleFilter) return false;
         if (statusFilter !== "all" && (u.account_status || "Active") !== statusFilter) return false;
         return true;
       }),
-    [allUsers, deptFilter, roleFilter, statusFilter],
+    [visibleUsers, deptFilter, roleFilter, statusFilter],
   );
 
   if (me.isLoading) return null;
@@ -360,11 +362,11 @@ function AdminPage() {
 
       {isAdmin && (
         <KpiGrid cols={4}>
-          <KpiCard label="Users" value={String(users.data?.length ?? 0)} icon={Users} />
+          <KpiCard label="Users" value={String(visibleUsers.length)} icon={Users} />
           <KpiCard
             label="Administrators"
             value={String(
-              users.data?.filter((u) => u.role === "admin" || u.role === "superuser").length ?? 0,
+              visibleUsers.filter((u) => u.role === "admin" || u.role === "superuser").length,
             )}
             icon={ShieldCheck}
           />
@@ -426,7 +428,7 @@ function AdminPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All roles</SelectItem>
-                      {ROLES.map((r) => (
+                      {availableRoles.map((r) => (
                         <SelectItem key={r.id} value={r.id}>
                           {r.label}
                         </SelectItem>
@@ -556,7 +558,7 @@ function AdminPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {ROLES.map((x) => (
+                        {availableRoles.map((x) => (
                           <SelectItem key={x.id} value={x.id}>
                             {x.label}
                           </SelectItem>
@@ -636,7 +638,7 @@ function AdminPage() {
                               name={label}
                               active={(r.account_status || "Active") !== "Disabled"}
                             />
-                            <DeleteUserAction userId={r.id} name={label} />
+                            {!r.isSuperuser && <DeleteUserAction userId={r.id} name={label} />}
                           </>
                         )}
                       </div>

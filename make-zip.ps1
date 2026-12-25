@@ -1,24 +1,54 @@
 $ErrorActionPreference = "Stop"
-$root = Get-Location
-$stage = Join-Path $env:TEMP "pmp-zip-stage"
-if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-New-Item -ItemType Directory -Path $stage | Out-Null
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $root
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$excludeDirs = @("node_modules", ".git", ".output", ".wrangler", ".cloud-attachments", ".tanstack", "dist")
-Get-ChildItem -Force $root | Where-Object {
-  $name = $_.Name
-  if ($excludeDirs -contains $name) { return $false }
-  if ($name -like "*.zip") { return $false }
-  return $true
-} | ForEach-Object {
-  Copy-Item -Recurse -Force $_.FullName (Join-Path $stage $_.Name)
+$stamp = Get-Date -Format "yyyy-MM-dd_HHmm"
+$zipPath = Join-Path $root "prakash-market-pulse-updated-$stamp.zip"
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+
+$includeDirs = @(".lovable", "artifacts", "drizzle", "public", "src", "supabase")
+$includeFiles = @(
+  ".env.example", ".gitignore", ".prettierignore", ".prettierrc",
+  "AGENTS.md", "bun.lock", "bunfig.toml", "components.json",
+  "DATABASE_MIGRATION_GUIDE.md", "drizzle.config.ts", "eslint.config.js",
+  "GITHUB_LOVABLE_UPDATE_GUIDE.md", "IMPLEMENTATION_TEST_REPORT.md",
+  "make-zip.ps1", "package.json", "prakash_market_pulse_complete_migration.sql",
+  "QUICK_START.md", "README.md", "roadmap.md", "tsconfig.json",
+  "vite.config.ts", "vitest.config.ts"
+)
+$excludeDirNames = @("node_modules", ".git", ".output", ".wrangler", ".tanstack", ".cloud-attachments")
+$excludeExt = @(".zip")
+
+$files = New-Object System.Collections.Generic.List[string]
+foreach ($f in $includeFiles) {
+  $p = Join-Path $root $f
+  if (Test-Path -LiteralPath $p -PathType Leaf) { $files.Add($p) }
+}
+foreach ($d in $includeDirs) {
+  $dir = Join-Path $root $d
+  if (-not (Test-Path -LiteralPath $dir)) { continue }
+  Get-ChildItem -LiteralPath $dir -Recurse -File -Force | ForEach-Object {
+    $rel = $_.FullName.Substring($root.Length + 1)
+    $parts = $rel -split '[\\/]'
+    $skip = $false
+    foreach ($part in $parts) { if ($excludeDirNames -contains $part) { $skip = $true; break } }
+    if ($skip) { return }
+    if ($excludeExt -contains $_.Extension.ToLowerInvariant()) { return }
+    $files.Add($_.FullName)
+  }
 }
 
-# Drop nested old zips inside artifacts
-Get-ChildItem -Recurse -Force $stage -Filter "*.zip" | Remove-Item -Force
-
-$out = Join-Path $root "prakash-market-pulse-updated-2026-12-24_1500.zip"
-if (Test-Path $out) { Remove-Item -Force $out }
-Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $out -Force
-Remove-Item -Recurse -Force $stage
-Write-Output "Created $out"
+$zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+  foreach ($file in $files) {
+    $rel = ($file.Substring($root.Length + 1)) -replace '\\', '/'
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+      $zip, $file, $rel, [System.IO.Compression.CompressionLevel]::Optimal
+    ) | Out-Null
+  }
+} finally {
+  $zip.Dispose()
+}
+Write-Output $zipPath
