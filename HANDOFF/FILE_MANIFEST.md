@@ -56,3 +56,20 @@ HANDOFF/SQL/phase1_database_verification.sql
 HANDOFF/FILE_MANIFEST.md
 HANDOFF/DELETION_MANIFEST.md
 HANDOFF/IMPLEMENTATION_SEQUENCE.md
+HANDOFF/SQL/prakash_market_pulse_complete_phase1.sql
+prakash_market_pulse_phase1_complete.sql
+
+## Combined single-file migration (for fresh databases only)
+prakash_market_pulse_phase1_complete.sql
+HANDOFF/SQL/prakash_market_pulse_complete_phase1.sql
+
+## Duplicate prevention update
+src/lib/excel-import.ts
+src/lib/excel-import.server.ts
+src/lib/excel-import.functions.ts
+src/components/app/excel-import.tsx
+drizzle/migrations/0034_excel_duplicate_prevention.sql
+docs/phase1_historical_duplicate_audit.sql
+docs/phase1_duplicate_prevention_verification.sql
+docs/phase1_duplicate_prevention_implementation_report.md
+docs/phase1_lovable_validation_prompt.md

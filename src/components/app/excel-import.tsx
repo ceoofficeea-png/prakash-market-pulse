@@ -125,6 +125,8 @@ export function ExcelImportPanel() {
   const [dragging, setDragging] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [fileChecksum, setFileChecksum] = useState<string | null>(null);
+  const [fileSize, setFileSize] = useState<number | null>(null);
   const [sheets, setSheets] = useState<RawSheet[] | null>(null);
   const [preflight, setPreflight] = useState<Preflight | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -134,6 +136,8 @@ export function ExcelImportPanel() {
 
   const reset = () => {
     setFileName(null);
+    setFileChecksum(null);
+    setFileSize(null);
     setSheets(null);
     setPreflight(null);
     setResult(null);
@@ -152,6 +156,13 @@ export function ExcelImportPanel() {
     setProgress(0);
     try {
       const buffer = await file.arrayBuffer();
+      setFileSize(file.size);
+      // SHA-256 of the actual file bytes (computed in the browser).
+      const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+      const hashHex = Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      setFileChecksum(hashHex);
       const parsed = await readWorkbookSheets(buffer);
       setFileName(file.name);
       setSheets(parsed);
@@ -179,12 +190,26 @@ export function ExcelImportPanel() {
       // Round-trip once so Date cells travel as ISO strings.
       const payload = JSON.parse(JSON.stringify(sheets)) as RawSheet[];
       setProgress(40);
-      const res = await importFn({ data: { sheets: payload, fileName: fileName ?? undefined } });
+      const res = await importFn({
+        data: {
+          sheets: payload,
+          fileName: fileName ?? undefined,
+          fileChecksum: fileChecksum ?? undefined,
+          fileSize: fileSize ?? undefined,
+        },
+      });
       setProgress(100);
       setResult(res);
-      const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
       void qc.invalidateQueries({ queryKey: ["workbook-imports"] });
-      toast.success(`Import complete: ${total} rows written to the database.`);
+      if (res.alreadyImported) {
+        const info = res.duplicateInfo;
+        toast.info(
+          `This workbook has already been imported successfully. No duplicate records were created. Previous import: ${info?.importedAt ?? ""}`,
+        );
+      } else {
+        const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
+        toast.success(`Import complete: ${total} rows written to the database.`);
+      }
     } catch (err) {
       setProgress(0);
       toast.error(err instanceof Error ? err.message : "The import failed.");
@@ -357,6 +382,24 @@ export function ExcelImportPanel() {
         </div>
       )}
 
+      {result && result.alreadyImported && result.duplicateInfo && (
+        <div className="panel p-4 border border-info/40 bg-info/5">
+          <h3 className="text-sm font-semibold text-foreground">Duplicate workbook detected</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            This workbook has already been imported successfully. No duplicate records were created.
+          </p>
+          <div className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+            <div>Workbook name: <span className="font-medium">{result.duplicateInfo.fileName}</span></div>
+            <div>Previous import date: <span className="font-medium">{result.duplicateInfo.importedAt}</span></div>
+            <div>Previous import status: <span className="font-medium">{result.duplicateInfo.status}</span></div>
+            <div>Previous record count: <span className="font-medium">{result.duplicateInfo.rowCount}</span></div>
+            <div>New records inserted: <span className="font-medium">0</span></div>
+            <div>Records updated: <span className="font-medium">0</span></div>
+            <div>Records unchanged: <span className="font-medium">{result.duplicateInfo.unchanged}</span></div>
+            <div>Duplicate records prevented: <span className="font-medium">{result.duplicateInfo.duplicatesPrevented}</span></div>
+          </div>
+        </div>
+      )}
       {result && (
         <div className="panel p-4">
           <div className="flex items-center gap-2">

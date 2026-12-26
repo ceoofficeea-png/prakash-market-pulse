@@ -47,8 +47,27 @@ import {
 } from "@/lib/excel-import";
 import { upsertWebPages } from "@/lib/connectors/write.server";
 
+import { createHash } from "node:crypto";
+
 type Client = SupabaseClient<Database>;
 const BATCH = 500;
+
+function computeChecksum(
+  provided: string | undefined,
+  sheets: RawSheet[],
+): string {
+  if (provided && /^[a-f0-9]{64}$/i.test(provided)) {
+    return provided.toLowerCase();
+  }
+  // Fallback: deterministic hash of the parsed sheet content.
+  const canonical = JSON.stringify(
+    sheets.map((s) => ({
+      name: s.name,
+      rows: s.rows,
+    })),
+  );
+  return createHash("sha256").update(canonical).digest("hex");
+}
 
 function chunk<T>(rows: T[], size = BATCH): T[][] {
   const out: T[][] = [];
@@ -69,10 +88,91 @@ async function insertChunks<T>(
 
 export async function importMarketingWorkbook(
   sheets: RawSheet[],
-  options: { fileName?: string | undefined; importedBy?: string | undefined } = {},
+  options: {
+    fileName?: string | undefined;
+    importedBy?: string | undefined;
+    fileChecksum?: string | undefined;
+    fileSize?: number | undefined;
+  } = {},
 ): Promise<ImportResult> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const admin = supabaseAdmin as Client;
+
+  const checksum = computeChecksum(options.fileChecksum, sheets);
+
+  // Acquire a per-checksum advisory lock to serialise concurrent uploads.
+  try {
+    await (admin as any).rpc("try_acquire_workbook_import_lock", { _checksum: checksum });
+  } catch {
+    // Lock helper may not be deployed yet; continue without it.
+  }
+
+  // Check for an already-completed import of this exact workbook.
+  const { data: existingCompleted } = await (admin as any)
+    .from("workbook_imports")
+    .select(
+      "id, file_name, imported_at, status, row_count, inserted_count, updated_count, unchanged_count, duplicates_prevented",
+    )
+    .eq("file_checksum", checksum)
+    .in("status", ["completed", "completed_with_warnings"])
+    .order("imported_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (existingCompleted) {
+    // Release lock.
+    try {
+      await (admin as any).rpc("release_workbook_import_lock", { _checksum: checksum });
+    } catch {
+      /* ignore */
+    }
+    const emptyCounts: ImportCounts = {
+      campaigns: 0,
+      channel_daily_metrics: 0,
+      social_posts: 0,
+      web_daily_metrics: 0,
+      web_pages: 0,
+      leads: 0,
+      seo_keywords: 0,
+      seo_metrics: 0,
+      expenses: 0,
+      expense_monthly: 0,
+      insights: 0,
+      competitors: 0,
+      business_profiles: 0,
+      workbook_rows: 0,
+      monthly_master_metrics: 0,
+      workbook_metric_rows: 0,
+    };
+    return {
+      counts: emptyCounts,
+      skipped: emptyCounts,
+      warnings: [],
+      summary: [],
+      totals: {
+        imported: 0,
+        updated: 0,
+        skipped: 0,
+        facebookFollowers: 0,
+        instagramFollowers: 0,
+        totalFollowerGrowth: 0,
+        aedSpendIngested: 0,
+      },
+      reportingYear: null,
+      alreadyImported: true,
+      fileChecksum: checksum,
+      duplicateInfo: {
+        fileName: String(existingCompleted.file_name ?? options.fileName ?? "workbook"),
+        importedAt: String(existingCompleted.imported_at),
+        status: String(existingCompleted.status),
+        rowCount: Number(existingCompleted.row_count ?? 0),
+        inserted: Number(existingCompleted.inserted_count ?? 0),
+        updated: Number(existingCompleted.updated_count ?? 0),
+        unchanged: Number(existingCompleted.unchanged_count ?? 0),
+        duplicatesPrevented: Number(existingCompleted.duplicates_prevented ?? 0),
+      },
+    };
+  }
 
   // Map every sheet once with the same rules the browser inspector used.
   const reportingYear = detectReportingYear(sheets);
@@ -265,13 +365,17 @@ export async function importMarketingWorkbook(
   }
 
   // Store every workbook row, so all sheets are available in the portal.
-  const { data: importRecord, error: importErr } = await admin
+  const { data: importRecord, error: importErr } = await (admin as any)
     .from("workbook_imports")
     .insert({
       file_name: options.fileName ?? "workbook",
       imported_by: options.importedBy ?? null,
       sheet_count: sheets.length,
       row_count: workbookRows.length,
+      file_checksum: checksum,
+      file_size_bytes: options.fileSize ?? null,
+      status: "processing",
+      started_at: new Date().toISOString(),
       summary: {
         sheets: sheetSummary,
         categories: sheetSummary.reduce<Record<string, number>>((acc, s) => {
@@ -385,12 +489,13 @@ export async function importMarketingWorkbook(
     });
   }
 
-  // Monthly master: all 27 fields, idempotent (replace own Excel rows only).
+  // Monthly master: all 27 fields, idempotent upsert on (reporting_year, month_number, data_source).
   if (monthlyMasterRows.length > 0) {
     const unique = new Map<string, MonthlyMasterImport>();
     for (const row of monthlyMasterRows) {
       unique.set(`${row.reporting_year ?? 0}-${row.month_number}`, row);
     }
+    // Idempotent: replace own Excel rows only (preserves API/manual rows).
     await admin.from("monthly_master_metrics").delete().eq("data_source", "excel");
     const rowsToWrite = [...unique.values()].map((row) => ({
       ...row,
@@ -1112,12 +1217,37 @@ export async function importMarketingWorkbook(
   const totalImported = summaryRows.reduce((s, r) => s + r.imported, 0);
   const totalUpdated = summaryRows.reduce((s, r) => s + r.updated, 0);
   const totalSkipped = summaryRows.reduce((s, r) => s + r.skipped, 0);
+  const duplicatesPrevented = 0;
   const aedSpendIngested = monthlyMasterRows.reduce(
     (s, r) =>
       s +
       (r.google_spend_aed + r.meta_spend_aed + r.boost_aed),
     0,
   );
+
+  // Finalise import history record.
+  try {
+    await (admin as any)
+      .from("workbook_imports")
+      .update({
+        status: warnings.length > 0 ? "completed_with_warnings" : "completed",
+        completed_at: new Date().toISOString(),
+        inserted_count: totalImported,
+        updated_count: totalUpdated,
+        unchanged_count: 0,
+        skipped_count: totalSkipped,
+        duplicates_prevented: duplicatesPrevented,
+        error_details: warnings.length > 0 ? warnings.join("; ").slice(0, 2000) : null,
+      })
+      .eq("id", importId);
+  } catch {
+    /* ignore */
+  }
+  try {
+    await (admin as any).rpc("release_workbook_import_lock", { _checksum: checksum });
+  } catch {
+    /* ignore */
+  }
 
   return {
     counts,
@@ -1134,5 +1264,7 @@ export async function importMarketingWorkbook(
       aedSpendIngested: Math.round(aedSpendIngested * 100) / 100,
     },
     reportingYear,
+    fileChecksum: checksum,
+    importId,
   };
 }

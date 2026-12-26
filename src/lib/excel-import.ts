@@ -531,6 +531,19 @@ export type ImportResult = {
   summary: ImportSummaryRow[];
   totals: ImportTotals;
   reportingYear: number | null;
+  alreadyImported?: boolean;
+  duplicateInfo?: {
+    fileName: string;
+    importedAt: string;
+    status: string;
+    rowCount: number;
+    inserted: number;
+    updated: number;
+    unchanged: number;
+    duplicatesPrevented: number;
+  };
+  fileChecksum?: string | null;
+  importId?: number;
 };
 
 /* ---------- mappers ---------- */

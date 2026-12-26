@@ -12,6 +12,8 @@ const sheetInput = z.object({
 const importInput = z.object({
   sheets: z.array(sheetInput).min(1).max(100),
   fileName: z.string().max(200).optional(),
+  fileChecksum: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  fileSize: z.number().int().nonnegative().optional(),
 });
 
 /**
@@ -54,5 +56,7 @@ export const importMarketingExcelData = createServerFn({ method: "POST" })
     return importMarketingWorkbook(data.sheets, {
       fileName: data.fileName,
       importedBy: context.userId,
+      fileChecksum: data.fileChecksum,
+      fileSize: data.fileSize,
     });
   });
